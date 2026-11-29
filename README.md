@@ -1,6 +1,6 @@
 # Terraform Provider OpenStatus
 
-Terraform provider for managing [OpenStatus](https://openstatus.dev) resources: monitors, notifications, and status pages.
+Terraform provider for managing [OpenStatus](https://openstatus.dev) resources: monitors, notifications, status pages, private locations, and playbooks.
 
 ## Usage
 
@@ -47,6 +47,8 @@ Full documentation is available on the [Terraform Registry](https://registry.ter
 - `openstatus_status_page` — Status pages (title, slug, description, homepage_url, contact_url, icon, custom_domain, access_type, password, auth_email_domains)
 - `openstatus_status_page_component` — Status page components (monitor or static, with order and group_order)
 - `openstatus_status_page_component_group` — Component groups
+- `openstatus_private_location` — Private locations (self-hosted checker agents) and the monitors they run
+- `openstatus_playbook` — Playbooks the OpenStatus agent follows for incidents, status page updates, maintenance and postmortems (with `{{variables}}`)
 
 ## Data Sources
 
@@ -54,13 +56,17 @@ Full documentation is available on the [Terraform Registry](https://registry.ter
 - `openstatus_monitors` — List all monitors
 - `openstatus_status_page` — Look up a status page by ID (all fields including homepage_url, contact_url, icon, custom_domain, access_type, theme)
 - `openstatus_notification` — Look up a notification by ID
+- `openstatus_private_location` — Look up a private location by ID, including its agent token and status
+- `openstatus_private_locations` — List private locations
+- `openstatus_playbook` — Look up a playbook by slug, including its content
+- `openstatus_playbooks` — List the workspace's playbooks
 
 ## Development
 
 ```sh
 just build      # build the provider
 just test       # run unit tests
-just testacc    # run acceptance tests (requires OPENSTATUS_API_TOKEN)
+just testacc    # run acceptance tests against an in-memory fake API (needs the Terraform CLI)
 just install    # install to local plugin directory
 just lint       # run golangci-lint
 ```
