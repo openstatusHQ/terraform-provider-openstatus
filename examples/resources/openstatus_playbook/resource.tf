@@ -28,9 +28,9 @@ resource "openstatus_playbook" "vendor_outages" {
 
 # Keep the markdown in its own file and load it with file(). Terraform compares
 # the file's contents with the state, so the playbook is only updated when the
-# file (or a variable) changes. Use file() rather than templatefile(), which
-# would try to interpolate the file itself; {{name}} variables are filled in
-# from `variables`.
+# file (or a variable) changes. templatefile() isn't needed: OpenStatus fills
+# in {{name}} placeholders from `variables`, and templatefile() would treat any
+# ${...} or %{...} in the markdown as Terraform template syntax.
 resource "openstatus_playbook" "postmortem" {
   slug    = "postmortem"
   content = file("${path.module}/playbooks/postmortem.md")
