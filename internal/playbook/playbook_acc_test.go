@@ -39,7 +39,7 @@ resource "openstatus_playbook" "vendor" {
 }
 `,
 				Check: resource.ComposeAggregateTestCheckFunc(
-					resource.TestCheckResourceAttr("openstatus_playbook.vendor", "id", "vendor-outages"),
+					resource.TestCheckResourceAttr("openstatus_playbook.vendor", "slug", "vendor-outages"),
 					resource.TestCheckResourceAttr("openstatus_playbook.vendor", "title", "Vendor outages"),
 					resource.TestCheckResourceAttr("openstatus_playbook.vendor", "variables.oncall", "@sre"),
 					resource.TestCheckResourceAttrSet("openstatus_playbook.vendor", "created_at"),
@@ -86,6 +86,8 @@ resource "openstatus_playbook" "vendor" {
 				ImportState:       true,
 				ImportStateId:     "vendor-outages",
 				ImportStateVerify: true,
+				// The resource has no id; the slug identifies it.
+				ImportStateVerifyIdentifierAttribute: "slug",
 			},
 		},
 	})
@@ -145,7 +147,7 @@ resource "openstatus_playbook" "ir" {
 }
 `,
 				Check: resource.ComposeAggregateTestCheckFunc(
-					resource.TestCheckResourceAttr("openstatus_playbook.ir", "id", "postmortem"),
+					resource.TestCheckResourceAttr("openstatus_playbook.ir", "slug", "postmortem"),
 					resource.TestCheckResourceAttr("openstatus_playbook.ir", "title", "Postmortem"),
 					resource.TestCheckNoResourceAttr("openstatus_playbook.ir", "variables"),
 					func(*terraform.State) error {

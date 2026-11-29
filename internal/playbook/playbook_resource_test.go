@@ -209,8 +209,8 @@ func TestPlaybookAPIToModel_KeepsUntrimmedConfig(t *testing.T) {
 	if got := data.Variables.Elements()["oncall"].(types.String).ValueString(); got != "@sre\n" {
 		t.Errorf("variables.oncall = %q, want the configured value", got)
 	}
-	if data.ID.ValueString() != "incident-response" || data.Slug.ValueString() != "incident-response" {
-		t.Errorf("ID/Slug = %q/%q, want incident-response", data.ID.ValueString(), data.Slug.ValueString())
+	if data.Slug.ValueString() != "incident-response" {
+		t.Errorf("Slug = %q, want incident-response", data.Slug.ValueString())
 	}
 }
 

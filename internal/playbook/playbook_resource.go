@@ -38,7 +38,6 @@ type playbookResource struct {
 }
 
 type playbookModel struct {
-	ID          types.String `tfsdk:"id"`
 	Slug        types.String `tfsdk:"slug"`
 	Title       types.String `tfsdk:"title"`
 	Description types.String `tfsdk:"description"`
@@ -76,15 +75,9 @@ func (r *playbookResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			"Destroying a built-in makes the agent fall back to the OpenStatus default. Any other slug is a custom playbook and needs a `title` and `description`; " +
 			"a workspace can have up to 20 custom playbooks.",
 		Attributes: map[string]schema.Attribute{
-			"id": schema.StringAttribute{
-				Computed: true,
-				MarkdownDescription: "Same as `slug`, which identifies the playbook within the workspace. " +
-					"Provided for consistency with the other resources.",
-				PlanModifiers: []planmodifier.String{useStateIfSlugUnchanged()},
-			},
 			"slug": schema.StringAttribute{
 				Required: true,
-				MarkdownDescription: "Identifies the playbook: lowercase letters, digits and single hyphens, max 64 characters. " +
+				MarkdownDescription: "Identifies the playbook within the workspace, and is what `terraform import` takes. It uses lowercase letters, digits and single hyphens, max 64 characters. " +
 					"Use a built-in slug (" + builtinList() + ") to override that playbook. Changing it forces a new resource.",
 				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
 				Validators: []validator.String{
@@ -336,7 +329,6 @@ func (r *playbookResource) Delete(ctx context.Context, req resource.DeleteReques
 
 // ImportState takes the slug, which identifies a playbook within the workspace.
 func (r *playbookResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), types.StringValue(req.ID))...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("slug"), types.StringValue(req.ID))...)
 }
 
@@ -363,7 +355,6 @@ func newUpdateRequest(data playbookModel, variables map[string]string) *playbook
 func playbookAPIToModel(ctx context.Context, api *playbookv1.Playbook, data *playbookModel) diag.Diagnostics {
 	var diags diag.Diagnostics
 
-	data.ID = types.StringValue(api.GetSlug())
 	data.Slug = types.StringValue(api.GetSlug())
 	data.Title = keepIfTrimEqual(data.Title, api.GetTitle())
 	data.Description = keepIfTrimEqual(data.Description, api.GetDescription())

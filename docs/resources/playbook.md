@@ -65,7 +65,7 @@ resource "openstatus_playbook" "postmortem" {
 ### Required
 
 - `content` (String) The playbook in markdown, at most 10000 characters with its variables filled in. `{{name}}` marks a variable. Leading and trailing whitespace is ignored.
-- `slug` (String) Identifies the playbook: lowercase letters, digits and single hyphens, max 64 characters. Use a built-in slug (`incident-response`, `status-page`, `maintenance-windows`, `postmortem`) to override that playbook. Changing it forces a new resource.
+- `slug` (String) Identifies the playbook within the workspace, and is what `terraform import` takes. It uses lowercase letters, digits and single hyphens, max 64 characters. Use a built-in slug (`incident-response`, `status-page`, `maintenance-windows`, `postmortem`) to override that playbook. Changing it forces a new resource.
 
 ### Optional
 
@@ -76,7 +76,6 @@ resource "openstatus_playbook" "postmortem" {
 ### Read-Only
 
 - `created_at` (String) When the playbook was first written (RFC 3339).
-- `id` (String) Same as `slug`, which identifies the playbook within the workspace. Provided for consistency with the other resources.
 - `updated_at` (String) When the playbook was last changed (RFC 3339).
 
 ## Import
