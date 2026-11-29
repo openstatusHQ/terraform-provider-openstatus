@@ -4,14 +4,14 @@ page_title: "openstatus_playbook Resource - terraform-provider-openstatus"
 subcategory: ""
 description: |-
   Manages a playbook: markdown guidance the OpenStatus agent follows when it runs incidents, writes status page updates, schedules maintenance or drafts postmortems.
-  Every slug works the same way. The agent's drafts look for incident-response, status-page, maintenance-windows, postmortem by slug, and the dashboard offers a starting template for each; those four don't count toward the limit of 20 other playbooks per workspace. If the workspace already has a playbook under the slug, creating the resource fails; import it instead, so its content isn't overwritten.
+  The agent's drafts look for incident-response, status-page, maintenance-windows and postmortem by slug, and the dashboard offers a starting template for each. Those four don't count toward the limit of 20 other playbooks per workspace. If the workspace already has a playbook under the slug, creating the resource fails; import it instead, so its content isn't overwritten.
 ---
 
 # openstatus_playbook (Resource)
 
 Manages a playbook: markdown guidance the OpenStatus agent follows when it runs incidents, writes status page updates, schedules maintenance or drafts postmortems.
 
-Every slug works the same way. The agent's drafts look for `incident-response`, `status-page`, `maintenance-windows`, `postmortem` by slug, and the dashboard offers a starting template for each; those four don't count toward the limit of 20 other playbooks per workspace. If the workspace already has a playbook under the slug, creating the resource fails; import it instead, so its content isn't overwritten.
+The agent's drafts look for `incident-response`, `status-page`, `maintenance-windows` and `postmortem` by slug, and the dashboard offers a starting template for each. Those four don't count toward the limit of 20 other playbooks per workspace. If the workspace already has a playbook under the slug, creating the resource fails; import it instead, so its content isn't overwritten.
 
 ## Example Usage
 

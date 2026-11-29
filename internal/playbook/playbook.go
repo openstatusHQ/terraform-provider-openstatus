@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf16"
 
 	"terraform-provider-openstatus/internal/client"
@@ -46,6 +47,15 @@ var (
 	variableRefPattern = regexp.MustCompile(`\{\{\s*([a-z0-9_]{1,64})\s*\}\}`)
 )
 
+// jsTrim trims like the API's JavaScript String.prototype.trim: unlike
+// strings.TrimSpace it also strips a byte-order mark (U+FEFF), which editors
+// put at the start of files read with file(), and it keeps U+0085.
+func jsTrim(s string) string {
+	return strings.TrimFunc(s, func(r rune) bool {
+		return r == '\uFEFF' || (unicode.IsSpace(r) && r != '\u0085')
+	})
+}
+
 // jsLen counts UTF-16 code units, which is how the API (JavaScript) measures
 // string length.
 func jsLen(s string) int {
@@ -70,7 +80,7 @@ func VariableNames(content string) []string {
 func render(content string, variables map[string]string) string {
 	return variableRefPattern.ReplaceAllStringFunc(content, func(match string) string {
 		name := variableRefPattern.FindStringSubmatch(match)[1]
-		if v := strings.TrimSpace(variables[name]); v != "" {
+		if v := jsTrim(variables[name]); v != "" {
 			return v
 		}
 		return match
@@ -80,7 +90,7 @@ func render(content string, variables map[string]string) string {
 // validateText checks a value the API trims before measuring.
 func validateText(p path.Path, label, value string, maxChars int) diag.Diagnostics {
 	var diags diag.Diagnostics
-	trimmed := strings.TrimSpace(value)
+	trimmed := jsTrim(value)
 	if trimmed == "" {
 		diags.AddAttributeError(p, "Invalid "+label, label+" cannot be empty or only whitespace.")
 	} else if n := jsLen(trimmed); n > maxChars {
@@ -113,7 +123,7 @@ func validateContent(content string, variables map[string]string, variablesKnown
 
 	for _, name := range names {
 		p := path.Root("variables").AtMapKey(name)
-		value := strings.TrimSpace(variables[name])
+		value := jsTrim(variables[name])
 		switch {
 		case !variableNamePattern.MatchString(name):
 			diags.AddAttributeError(p, "Invalid variable name",
@@ -133,7 +143,7 @@ func validateContent(content string, variables map[string]string, variablesKnown
 		return diags
 	}
 
-	if n := jsLen(render(strings.TrimSpace(content), variables)); n > maxContentChars {
+	if n := jsLen(render(jsTrim(content), variables)); n > maxContentChars {
 		diags.AddAttributeError(path.Root("content"), "Content too long",
 			fmt.Sprintf("A playbook is limited to %d characters with its variables filled in, got %d.", maxContentChars, n))
 	}
@@ -143,7 +153,7 @@ func validateContent(content string, variables map[string]string, variablesKnown
 // keepIfTrimEqual returns the configured value when the API only trimmed it,
 // so a heredoc's trailing newline doesn't read as drift or fail the apply.
 func keepIfTrimEqual(prior types.String, api string) types.String {
-	if !prior.IsNull() && !prior.IsUnknown() && strings.TrimSpace(prior.ValueString()) == api {
+	if !prior.IsNull() && !prior.IsUnknown() && jsTrim(prior.ValueString()) == api {
 		return prior
 	}
 	return types.StringValue(api)
@@ -153,7 +163,7 @@ func keepIfTrimEqual(prior types.String, api string) types.String {
 func keepVariablesIfTrimEqual(prior map[string]string, api map[string]string) map[string]string {
 	out := make(map[string]string, len(api))
 	for k, v := range api {
-		if p, ok := prior[k]; ok && strings.TrimSpace(p) == v {
+		if p, ok := prior[k]; ok && jsTrim(p) == v {
 			out[k] = p
 		} else {
 			out[k] = v

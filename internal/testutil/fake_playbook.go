@@ -24,6 +24,18 @@ import (
 // other slug.
 var fakeSuggestedOrder = []string{"incident-response", "status-page", "maintenance-windows", "postmortem"}
 
+// fakeTrim is JavaScript's String.prototype.trim, which the API applies.
+func fakeTrim(s string) string {
+	return strings.TrimFunc(s, func(r rune) bool {
+		switch r {
+		case '\t', '\n', '\v', '\f', '\r', ' ', '\u00a0', '\u1680', '\u2028', '\u2029',
+			'\u202f', '\u205f', '\u3000', '\ufeff':
+			return true
+		}
+		return r >= '\u2000' && r <= '\u200a'
+	})
+}
+
 var fakeVariableRef = regexp.MustCompile(`\{\{\s*([a-z0-9_]{1,64})\s*\}\}`)
 
 // fakeStoredVariables keeps the trimmed, non-empty values of the variables
@@ -31,7 +43,7 @@ var fakeVariableRef = regexp.MustCompile(`\{\{\s*([a-z0-9_]{1,64})\s*\}\}`)
 func fakeStoredVariables(content string, variables map[string]string) map[string]string {
 	out := map[string]string{}
 	for _, m := range fakeVariableRef.FindAllStringSubmatch(content, -1) {
-		if v := strings.TrimSpace(variables[m[1]]); v != "" {
+		if v := fakeTrim(variables[m[1]]); v != "" {
 			out[m[1]] = v
 		}
 	}
@@ -66,9 +78,9 @@ type playbookService struct {
 func (s *playbookService) insert(slug, title, description, content string, variables map[string]string) *playbookv1.Playbook {
 	p := &playbookv1.Playbook{}
 	p.SetSlug(slug)
-	p.SetTitle(strings.TrimSpace(title))
-	p.SetDescription(strings.TrimSpace(description))
-	p.SetContent(strings.TrimSpace(content))
+	p.SetTitle(fakeTrim(title))
+	p.SetDescription(fakeTrim(description))
+	p.SetContent(fakeTrim(content))
 	p.SetVariables(fakeStoredVariables(content, variables))
 	p.SetCreatedAt(fixedTimestamp)
 	p.SetUpdatedAt(fixedTimestamp)
@@ -129,7 +141,7 @@ func (s *playbookService) CreatePlaybook(_ context.Context, req *connect.Request
 	defer s.f.mu.Unlock()
 
 	m := req.Msg
-	if strings.TrimSpace(m.GetTitle()) == "" || strings.TrimSpace(m.GetDescription()) == "" || strings.TrimSpace(m.GetContent()) == "" {
+	if fakeTrim(m.GetTitle()) == "" || fakeTrim(m.GetDescription()) == "" || fakeTrim(m.GetContent()) == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("title, description and content are required"))
 	}
 	if _, ok := s.f.playbooks[m.GetSlug()]; ok {
@@ -148,7 +160,7 @@ func (s *playbookService) UpdatePlaybook(_ context.Context, req *connect.Request
 	defer s.f.mu.Unlock()
 
 	m := req.Msg
-	if strings.TrimSpace(m.GetContent()) == "" {
+	if fakeTrim(m.GetContent()) == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("a playbook cannot be empty"))
 	}
 
@@ -160,12 +172,12 @@ func (s *playbookService) UpdatePlaybook(_ context.Context, req *connect.Request
 	}
 
 	if m.HasTitle() {
-		p.SetTitle(strings.TrimSpace(m.GetTitle()))
+		p.SetTitle(fakeTrim(m.GetTitle()))
 	}
 	if m.HasDescription() {
-		p.SetDescription(strings.TrimSpace(m.GetDescription()))
+		p.SetDescription(fakeTrim(m.GetDescription()))
 	}
-	p.SetContent(strings.TrimSpace(m.GetContent()))
+	p.SetContent(fakeTrim(m.GetContent()))
 	p.SetVariables(fakeStoredVariables(m.GetContent(), m.GetVariables()))
 	p.SetUpdatedAt("2026-01-02T00:00:00Z")
 

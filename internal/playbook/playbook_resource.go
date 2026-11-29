@@ -63,15 +63,15 @@ func suggestedList() string {
 	for i, s := range SuggestedSlugs {
 		quoted[i] = "`" + s + "`"
 	}
-	return strings.Join(quoted, ", ")
+	return strings.Join(quoted[:len(quoted)-1], ", ") + " and " + quoted[len(quoted)-1]
 }
 
 func (r *playbookResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "Manages a playbook: markdown guidance the OpenStatus agent follows when it runs incidents, " +
 			"writes status page updates, schedules maintenance or drafts postmortems.\n\n" +
-			"Every slug works the same way. The agent's drafts look for " + suggestedList() + " by slug, " +
-			"and the dashboard offers a starting template for each; those four don't count toward the limit of 20 other playbooks per workspace. " +
+			"The agent's drafts look for " + suggestedList() + " by slug, and the dashboard offers a starting template for each. " +
+			"Those four don't count toward the limit of 20 other playbooks per workspace. " +
 			"If the workspace already has a playbook under the slug, creating the resource fails; import it instead, so its content isn't overwritten.",
 		Attributes: map[string]schema.Attribute{
 			"slug": schema.StringAttribute{

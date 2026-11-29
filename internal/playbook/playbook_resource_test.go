@@ -204,3 +204,15 @@ func TestPlaybookAPIToModel_EmptyVariables(t *testing.T) {
 		t.Errorf("Variables = %v, want empty map when configured as {}", data.Variables)
 	}
 }
+
+// file() keeps a byte-order mark; the API's trim strips it, which must not
+// read as drift or fail the apply.
+func TestKeepIfTrimEqual_ByteOrderMark(t *testing.T) {
+	prior := types.StringValue("\uFEFF# Postmortem\n")
+	if got := keepIfTrimEqual(prior, "# Postmortem"); !got.Equal(prior) {
+		t.Errorf("got %q, want the configured value kept", got.ValueString())
+	}
+	if got := jsTrim("\u0085x\u0085"); got != "\u0085x\u0085" {
+		t.Errorf("jsTrim stripped U+0085, which JavaScript keeps: %q", got)
+	}
+}

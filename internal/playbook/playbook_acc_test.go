@@ -97,6 +97,35 @@ resource "openstatus_playbook" "vendor" {
 	}
 }
 
+// A file saved with a byte-order mark reaches the provider with it; the API
+// trims it off. The apply must be consistent and the next plan empty.
+func TestAccPlaybookByteOrderMark(t *testing.T) {
+	server, fake := testutil.NewServer(t)
+	cfg := testutil.ProviderConfig(server)
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testutil.ProviderFactories(),
+		Steps: []resource.TestStep{
+			{
+				Config: cfg + `
+resource "openstatus_playbook" "pm" {
+  slug        = "postmortem"
+  title       = "Postmortem"
+  description = "The sections of our postmortems."
+  content     = "\uFEFF# Postmortem\n\nTimeline, impact, follow-ups.\n"
+}
+`,
+				Check: func(*terraform.State) error {
+					if got := fake.Playbook("postmortem").GetContent(); got != "# Postmortem\n\nTimeline, impact, follow-ups." {
+						return fmt.Errorf("stored content = %q, want it trimmed", got)
+					}
+					return nil
+				},
+			},
+		},
+	})
+}
+
 // A slug the agent looks up (incident-response) is created like any other,
 // with a title and description, on a workspace that hasn't written it yet.
 func TestAccSuggestedSlugPlaybook(t *testing.T) {
