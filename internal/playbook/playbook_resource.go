@@ -77,9 +77,10 @@ func (r *playbookResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			"a workspace can have up to 20 custom playbooks.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
-				Computed:            true,
-				MarkdownDescription: "Same as `slug`.",
-				PlanModifiers:       []planmodifier.String{useStateIfSlugUnchanged()},
+				Computed: true,
+				MarkdownDescription: "Same as `slug`, which identifies the playbook within the workspace. " +
+					"Provided for consistency with the other resources.",
+				PlanModifiers: []planmodifier.String{useStateIfSlugUnchanged()},
 			},
 			"slug": schema.StringAttribute{
 				Required: true,
@@ -95,16 +96,16 @@ func (r *playbookResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				Optional: true,
 				Computed: true,
 				MarkdownDescription: "Name of the playbook (1 to 100 characters). Required for custom playbooks. " +
-					"For a built-in slug it defaults to the OpenStatus title when the playbook is first written. " +
-					"Removing it from the configuration keeps the current value.",
+					"For a built-in slug it defaults to the OpenStatus title when the playbook is first written, " +
+					"and removing it from the configuration keeps the current value.",
 				PlanModifiers: []planmodifier.String{useStateIfSlugUnchanged()},
 			},
 			"description": schema.StringAttribute{
 				Optional: true,
 				Computed: true,
 				MarkdownDescription: "What the playbook covers (1 to 500 characters). The agent reads it to decide when to open the playbook. " +
-					"Required for custom playbooks. For a built-in slug it defaults to the OpenStatus description when the playbook is first written. " +
-					"Removing it from the configuration keeps the current value.",
+					"Required for custom playbooks. For a built-in slug it defaults to the OpenStatus description when the playbook is first written, " +
+					"and removing it from the configuration keeps the current value.",
 				PlanModifiers: []planmodifier.String{useStateIfSlugUnchanged()},
 			},
 			"content": schema.StringAttribute{
@@ -185,18 +186,21 @@ func variablesFromModel(ctx context.Context, m types.Map) (map[string]string, bo
 	if m.IsUnknown() {
 		return out, false, nil
 	}
+	// A null value is reported even when another value is still unknown, so
+	// the error always shows at plan time regardless of map order.
 	var diags diag.Diagnostics
+	known := true
 	for name, v := range m.Elements() {
-		if v.IsUnknown() {
-			return out, false, nil
-		}
-		if v.IsNull() {
+		switch {
+		case v.IsUnknown():
+			known = false
+		case v.IsNull():
 			diags.AddAttributeError(path.Root("variables").AtMapKey(name), "Empty variable",
 				fmt.Sprintf("Variable %q is null. Remove it instead; OpenStatus does not store empty values.", name))
 		}
 	}
-	if diags.HasError() {
-		return out, true, diags
+	if !known || diags.HasError() {
+		return out, known, diags
 	}
 	diags.Append(m.ElementsAs(ctx, &out, false)...)
 	return out, true, diags
@@ -330,6 +334,7 @@ func (r *playbookResource) Delete(ctx context.Context, req resource.DeleteReques
 	}
 }
 
+// ImportState takes the slug, which identifies a playbook within the workspace.
 func (r *playbookResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), types.StringValue(req.ID))...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("slug"), types.StringValue(req.ID))...)

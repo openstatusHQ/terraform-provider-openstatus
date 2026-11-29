@@ -133,6 +133,24 @@ func TestValidateModel_NullVariableIsReported(t *testing.T) {
 	}
 }
 
+// Map order is random; a null value must be reported even when another
+// value is still unknown, so the plan-time error never depends on order.
+func TestVariablesFromModel_NullReportedAlongsideUnknown(t *testing.T) {
+	m := types.MapValueMust(types.StringType, map[string]attr.Value{
+		"a": types.StringNull(),
+		"b": types.StringUnknown(),
+	})
+	for range 50 {
+		_, known, diags := variablesFromModel(context.Background(), m)
+		if known {
+			t.Fatal("known = true, want false while a value is unknown")
+		}
+		if !diags.HasError() || diags.Errors()[0].Summary() != "Empty variable" {
+			t.Fatalf("diags = %v, want an \"Empty variable\" error", diags)
+		}
+	}
+}
+
 func TestNewUpdateRequest(t *testing.T) {
 	data := playbookModel{
 		Slug:        types.StringValue("status-page"),

@@ -211,6 +211,41 @@ resource "openstatus_playbook" "pm" {
 	})
 }
 
+// Content that is only known at apply skips the variable checks at plan
+// time. Terraform validates the config again at apply, once upstream values
+// are known, so ValidateConfig still turns the API's silent drop of an unused
+// variable into a clear error before anything is written.
+func TestAccPlaybookValidatesAtApplyWhenContentUnknown(t *testing.T) {
+	server, fake := testutil.NewServer(t)
+	cfg := testutil.ProviderConfig(server)
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testutil.ProviderFactories(),
+		Steps: []resource.TestStep{
+			{
+				Config: cfg + `
+resource "terraform_data" "content" {
+  input = "No references here."
+}
+
+resource "openstatus_playbook" "sp" {
+  slug      = "status-page"
+  content   = terraform_data.content.output
+  variables = { tone = "calm" }
+}
+`,
+				ExpectError: regexp.MustCompile(`Unused variable`),
+			},
+		},
+		CheckDestroy: func(*terraform.State) error {
+			if fake.Playbook("status-page") != nil {
+				return fmt.Errorf("the playbook was written despite the validation error")
+			}
+			return nil
+		},
+	})
+}
+
 func TestAccPlaybookValidation(t *testing.T) {
 	server, _ := testutil.NewServer(t)
 	cfg := testutil.ProviderConfig(server)
