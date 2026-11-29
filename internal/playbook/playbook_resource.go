@@ -58,9 +58,9 @@ func (r *playbookResource) Configure(_ context.Context, req resource.ConfigureRe
 	r.client = req.ProviderData.(providerConfig).Client
 }
 
-func builtinList() string {
-	quoted := make([]string, len(BuiltinSlugs))
-	for i, s := range BuiltinSlugs {
+func suggestedList() string {
+	quoted := make([]string, len(SuggestedSlugs))
+	for i, s := range SuggestedSlugs {
 		quoted[i] = "`" + s + "`"
 	}
 	return strings.Join(quoted, ", ")
@@ -70,15 +70,14 @@ func (r *playbookResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "Manages a playbook: markdown guidance the OpenStatus agent follows when it runs incidents, " +
 			"writes status page updates, schedules maintenance or drafts postmortems.\n\n" +
-			"The built-in slugs (" + builtinList() + ") come with a default title and description. " +
-			"If the workspace has already written one, import it instead of creating it, so its content isn't overwritten. " +
-			"Destroying a built-in makes the agent fall back to the OpenStatus default. Any other slug is a custom playbook and needs a `title` and `description`; " +
-			"a workspace can have up to 20 custom playbooks.",
+			"Every slug works the same way. The agent's drafts look for " + suggestedList() + " by slug, " +
+			"and the dashboard offers a starting template for each; those four don't count toward the limit of 20 other playbooks per workspace. " +
+			"If the workspace already has a playbook under the slug, creating the resource fails; import it instead, so its content isn't overwritten.",
 		Attributes: map[string]schema.Attribute{
 			"slug": schema.StringAttribute{
 				Required: true,
-				MarkdownDescription: "Identifies the playbook within the workspace, and is what `terraform import` takes. It uses lowercase letters, digits and single hyphens, max 64 characters. " +
-					"Use a built-in slug (" + builtinList() + ") to override that playbook. Changing it forces a new resource.",
+				MarkdownDescription: "Identifies the playbook within the workspace, and is what `terraform import` takes. " +
+					"It uses lowercase letters, digits and single hyphens, max 64 characters. Changing it forces a new resource.",
 				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
 				Validators: []validator.String{
 					stringvalidator.LengthAtMost(maxSlugChars),
@@ -86,20 +85,12 @@ func (r *playbookResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				},
 			},
 			"title": schema.StringAttribute{
-				Optional: true,
-				Computed: true,
-				MarkdownDescription: "Name of the playbook (1 to 100 characters). Required for custom playbooks. " +
-					"For a built-in slug it defaults to the OpenStatus title when the playbook is first written, " +
-					"and removing it from the configuration keeps the current value.",
-				PlanModifiers: []planmodifier.String{useStateIfSlugUnchanged()},
+				Required:            true,
+				MarkdownDescription: "Name of the playbook (1 to 100 characters).",
 			},
 			"description": schema.StringAttribute{
-				Optional: true,
-				Computed: true,
-				MarkdownDescription: "What the playbook covers (1 to 500 characters). The agent reads it to decide when to open the playbook. " +
-					"Required for custom playbooks. For a built-in slug it defaults to the OpenStatus description when the playbook is first written, " +
-					"and removing it from the configuration keeps the current value.",
-				PlanModifiers: []planmodifier.String{useStateIfSlugUnchanged()},
+				Required:            true,
+				MarkdownDescription: "What the playbook covers (1 to 500 characters). The agent reads it to decide when to open the playbook.",
 			},
 			"content": schema.StringAttribute{
 				Required: true,
@@ -115,8 +106,8 @@ func (r *playbookResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			},
 			"created_at": schema.StringAttribute{
 				Computed:            true,
-				MarkdownDescription: "When the playbook was first written (RFC 3339).",
-				PlanModifiers:       []planmodifier.String{useStateIfSlugUnchanged()},
+				MarkdownDescription: "When the playbook was created (RFC 3339).",
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"updated_at": schema.StringAttribute{
 				Computed:            true,
@@ -137,19 +128,6 @@ func (r *playbookResource) ValidateConfig(ctx context.Context, req resource.Vali
 
 func validateModel(ctx context.Context, data playbookModel) diag.Diagnostics {
 	var diags diag.Diagnostics
-
-	if !data.Slug.IsNull() && !data.Slug.IsUnknown() && !IsBuiltinSlug(data.Slug.ValueString()) {
-		for _, attr := range []struct {
-			name  string
-			value types.String
-		}{{"title", data.Title}, {"description", data.Description}} {
-			if attr.value.IsNull() {
-				diags.AddAttributeError(path.Root(attr.name), "Missing "+attr.name,
-					fmt.Sprintf("%q is a custom playbook, so %s is required. Only the built-in slugs (%s) have a default.",
-						data.Slug.ValueString(), attr.name, strings.Join(BuiltinSlugs, ", ")))
-			}
-		}
-	}
 
 	if !data.Title.IsNull() && !data.Title.IsUnknown() {
 		diags.Append(validateText(path.Root("title"), "Title", data.Title.ValueString(), maxTitleChars)...)
@@ -200,9 +178,8 @@ func variablesFromModel(ctx context.Context, m types.Map) (map[string]string, bo
 }
 
 func (r *playbookResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
-	var data, config playbookModel
+	var data playbookModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &data)...)
-	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -213,53 +190,28 @@ func (r *playbookResource) Create(ctx context.Context, req resource.CreateReques
 		return
 	}
 
-	var api *playbookv1.Playbook
 	slug := data.Slug.ValueString()
-	if IsBuiltinSlug(slug) {
-		// CreatePlaybook refuses built-in slugs and UpdatePlaybook writes them,
-		// but it would also overwrite a version the workspace already wrote
-		// (and a later destroy would delete it). Refuse like a taken custom
-		// slug does, so existing content is imported rather than lost.
-		getReq := &playbookv1.GetPlaybookRequest{}
-		getReq.SetSlug(slug)
-		_, err := r.client.Playbook.GetPlaybook(ctx, connect.NewRequest(getReq))
-		if err == nil {
+	apiReq := &playbookv1.CreatePlaybookRequest{}
+	apiReq.SetSlug(slug)
+	apiReq.SetTitle(data.Title.ValueString())
+	apiReq.SetDescription(data.Description.ValueString())
+	apiReq.SetContent(data.Content.ValueString())
+	apiReq.SetVariables(variables)
+
+	apiResp, err := r.client.Playbook.CreatePlaybook(ctx, connect.NewRequest(apiReq))
+	if err != nil {
+		// A taken slug is failed_precondition. Pointing at import keeps the
+		// workspace's content from being overwritten (and later deleted).
+		if code := connect.CodeOf(err); code == connect.CodeFailedPrecondition || code == connect.CodeAlreadyExists {
 			resp.Diagnostics.AddError("Playbook already exists",
-				fmt.Sprintf("The workspace has already written the built-in %q playbook. To manage it without losing its content, import it: terraform import <address> %s", slug, slug))
+				fmt.Sprintf("The workspace already has a %q playbook. To manage it without losing its content, import it: terraform import <address> %s\n\n%s", slug, slug, err))
 			return
 		}
-		if !client.IsNotFound(err) {
-			resp.Diagnostics.AddError("Error creating playbook", err.Error())
-			return
-		}
-
-		apiResp, err := r.client.Playbook.UpdatePlaybook(ctx, connect.NewRequest(newUpdateRequest(config, variables)))
-		if err != nil {
-			resp.Diagnostics.AddError("Error creating playbook", err.Error())
-			return
-		}
-		api = apiResp.Msg.GetPlaybook()
-	} else {
-		apiReq := &playbookv1.CreatePlaybookRequest{}
-		apiReq.SetSlug(slug)
-		apiReq.SetTitle(data.Title.ValueString())
-		apiReq.SetDescription(data.Description.ValueString())
-		apiReq.SetContent(data.Content.ValueString())
-		apiReq.SetVariables(variables)
-
-		apiResp, err := r.client.Playbook.CreatePlaybook(ctx, connect.NewRequest(apiReq))
-		if err != nil {
-			detail := err.Error()
-			if connect.CodeOf(err) == connect.CodeAlreadyExists {
-				detail += fmt.Sprintf("\n\nTo manage the existing playbook, import it: terraform import <address> %s", slug)
-			}
-			resp.Diagnostics.AddError("Error creating playbook", detail)
-			return
-		}
-		api = apiResp.Msg.GetPlaybook()
+		resp.Diagnostics.AddError("Error creating playbook", err.Error())
+		return
 	}
 
-	resp.Diagnostics.Append(playbookAPIToModel(ctx, api, &data)...)
+	resp.Diagnostics.Append(playbookAPIToModel(ctx, apiResp.Msg.GetPlaybook(), &data)...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
@@ -288,9 +240,8 @@ func (r *playbookResource) Read(ctx context.Context, req resource.ReadRequest, r
 }
 
 func (r *playbookResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	var data, config playbookModel
+	var data playbookModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &data)...)
-	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -301,7 +252,7 @@ func (r *playbookResource) Update(ctx context.Context, req resource.UpdateReques
 		return
 	}
 
-	apiResp, err := r.client.Playbook.UpdatePlaybook(ctx, connect.NewRequest(newUpdateRequest(config, variables)))
+	apiResp, err := r.client.Playbook.UpdatePlaybook(ctx, connect.NewRequest(newUpdateRequest(data, variables)))
 	if err != nil {
 		resp.Diagnostics.AddError("Error updating playbook", err.Error())
 		return
@@ -332,23 +283,15 @@ func (r *playbookResource) ImportState(ctx context.Context, req resource.ImportS
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("slug"), types.StringValue(req.ID))...)
 }
 
-// newUpdateRequest builds the request from the configuration, not the plan.
-// It always sends content and variables: UpdatePlaybook replaces both, so
-// removing a variable from the configuration unsets it. Title and description
-// are sent only when configured; left out, the API keeps the stored value (or
-// the built-in default on a first write). The plan carries the stored value
-// for an unset title, and sending it would pin a built-in's default.
+// newUpdateRequest always sends content and variables: UpdatePlaybook replaces
+// both, so removing a variable from the configuration unsets it.
 func newUpdateRequest(data playbookModel, variables map[string]string) *playbookv1.UpdatePlaybookRequest {
 	req := &playbookv1.UpdatePlaybookRequest{}
 	req.SetSlug(data.Slug.ValueString())
+	req.SetTitle(data.Title.ValueString())
+	req.SetDescription(data.Description.ValueString())
 	req.SetContent(data.Content.ValueString())
 	req.SetVariables(variables)
-	if !data.Title.IsNull() && !data.Title.IsUnknown() {
-		req.SetTitle(data.Title.ValueString())
-	}
-	if !data.Description.IsNull() && !data.Description.IsUnknown() {
-		req.SetDescription(data.Description.ValueString())
-	}
 	return req
 }
 
@@ -386,37 +329,4 @@ func emptyOrNullMap(ctx context.Context, planned types.Map, diags *diag.Diagnost
 	m, d := types.MapValueFrom(ctx, types.StringType, map[string]string{})
 	diags.Append(d...)
 	return m
-}
-
-// useStateIfSlugUnchanged is UseStateForUnknown that stands down when the slug
-// changes. A new slug is a new playbook, and carrying the old built-in's
-// default title into the plan for another built-in would make the apply fail
-// with an inconsistent result.
-func useStateIfSlugUnchanged() planmodifier.String {
-	return slugAwareUseState{}
-}
-
-type slugAwareUseState struct{}
-
-func (slugAwareUseState) Description(context.Context) string {
-	return "Uses the prior state value while the slug is unchanged."
-}
-
-func (m slugAwareUseState) MarkdownDescription(ctx context.Context) string {
-	return m.Description(ctx)
-}
-
-func (slugAwareUseState) PlanModifyString(ctx context.Context, req planmodifier.StringRequest, resp *planmodifier.StringResponse) {
-	if req.StateValue.IsNull() || !req.PlanValue.IsUnknown() || req.ConfigValue.IsUnknown() {
-		return
-	}
-
-	var planSlug, stateSlug types.String
-	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("slug"), &planSlug)...)
-	resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("slug"), &stateSlug)...)
-	if resp.Diagnostics.HasError() || planSlug.IsUnknown() || !planSlug.Equal(stateSlug) {
-		return
-	}
-
-	resp.PlanValue = req.StateValue
 }

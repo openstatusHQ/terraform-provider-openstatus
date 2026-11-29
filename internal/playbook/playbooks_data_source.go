@@ -53,7 +53,7 @@ func (d *playbooksDataSource) Configure(_ context.Context, req datasource.Config
 
 func (d *playbooksDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Lists the playbooks the workspace has written: built-in slugs first, then custom ones by age.\n\n" +
+		MarkdownDescription: "Lists the playbooks the workspace has written: `incident-response`, `status-page`, `maintenance-windows` and `postmortem` first, then the rest by age.\n\n" +
 			"Content is not included; use the `openstatus_playbook` data source to fetch one by slug.",
 		Attributes: map[string]schema.Attribute{
 			"playbooks": schema.ListNestedAttribute{

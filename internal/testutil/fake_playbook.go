@@ -19,16 +19,10 @@ import (
 // packages/services/src/playbook in openstatusHQ/openstatus) independently of
 // the provider, so tests catch the provider disagreeing with the server.
 
-// fakeBuiltinOrder is the order the API lists built-ins in, ahead of custom
-// playbooks.
-var fakeBuiltinOrder = []string{"incident-response", "status-page", "maintenance-windows", "postmortem"}
-
-var fakeBuiltinPlaybooks = map[string][2]string{
-	"incident-response":   {"Incident response", "How you run an incident."},
-	"status-page":         {"Status page", "How you write on the status page."},
-	"maintenance-windows": {"Maintenance windows", "How a maintenance window differs from a maintenance."},
-	"postmortem":          {"Postmortem", "The sections of your postmortems."},
-}
+// fakeSuggestedOrder lists the slugs the dashboard suggests, in the order the
+// API lists them ahead of every other playbook. They are written like any
+// other slug.
+var fakeSuggestedOrder = []string{"incident-response", "status-page", "maintenance-windows", "postmortem"}
 
 var fakeVariableRef = regexp.MustCompile(`\{\{\s*([a-z0-9_]{1,64})\s*\}\}`)
 
@@ -87,15 +81,15 @@ func (s *playbookService) ListPlaybooks(_ context.Context, _ *connect.Request[pl
 	s.f.mu.Lock()
 	defer s.f.mu.Unlock()
 
-	// Built-ins first in their fixed order, then custom ones by age.
+	// Suggested slugs first in their fixed order, then the rest by age.
 	var ordered []string
-	for _, slug := range fakeBuiltinOrder {
+	for _, slug := range fakeSuggestedOrder {
 		if _, ok := s.f.playbooks[slug]; ok {
 			ordered = append(ordered, slug)
 		}
 	}
 	for _, slug := range s.f.playbookOrder {
-		if _, builtin := fakeBuiltinPlaybooks[slug]; !builtin {
+		if !slices.Contains(fakeSuggestedOrder, slug) {
 			ordered = append(ordered, slug)
 		}
 	}
@@ -135,14 +129,11 @@ func (s *playbookService) CreatePlaybook(_ context.Context, req *connect.Request
 	defer s.f.mu.Unlock()
 
 	m := req.Msg
-	if _, ok := fakeBuiltinPlaybooks[m.GetSlug()]; ok {
-		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s is a built-in playbook; update it instead", m.GetSlug()))
-	}
 	if strings.TrimSpace(m.GetTitle()) == "" || strings.TrimSpace(m.GetDescription()) == "" || strings.TrimSpace(m.GetContent()) == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("title, description and content are required"))
 	}
 	if _, ok := s.f.playbooks[m.GetSlug()]; ok {
-		return nil, connect.NewError(connect.CodeAlreadyExists, fmt.Errorf("a %s playbook already exists", m.GetSlug()))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("A %s playbook already exists.", m.GetSlug()))
 	}
 
 	p := s.insert(m.GetSlug(), m.GetTitle(), m.GetDescription(), m.GetContent(), m.GetVariables())
@@ -165,19 +156,7 @@ func (s *playbookService) UpdatePlaybook(_ context.Context, req *connect.Request
 
 	p, ok := s.f.playbooks[m.GetSlug()]
 	if !ok {
-		defaults, builtin := fakeBuiltinPlaybooks[m.GetSlug()]
-		if !builtin {
-			return nil, notFound("playbook", m.GetSlug())
-		}
-		title, description := defaults[0], defaults[1]
-		if m.HasTitle() {
-			title = m.GetTitle()
-		}
-		if m.HasDescription() {
-			description = m.GetDescription()
-		}
-		resp.SetPlaybook(proto.CloneOf(s.insert(m.GetSlug(), title, description, m.GetContent(), m.GetVariables())))
-		return connect.NewResponse(resp), nil
+		return nil, notFound("playbook", m.GetSlug())
 	}
 
 	if m.HasTitle() {

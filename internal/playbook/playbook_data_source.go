@@ -51,7 +51,7 @@ func (d *playbookDataSource) Configure(_ context.Context, req datasource.Configu
 func (d *playbookDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "Fetches a playbook the workspace has written, including its content. " +
-			"A built-in slug the workspace has never written is not found.",
+			"A slug the workspace has no playbook under is not found.",
 		Attributes: map[string]schema.Attribute{
 			"slug": schema.StringAttribute{
 				Required:            true,

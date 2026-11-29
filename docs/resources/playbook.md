@@ -4,24 +4,26 @@ page_title: "openstatus_playbook Resource - terraform-provider-openstatus"
 subcategory: ""
 description: |-
   Manages a playbook: markdown guidance the OpenStatus agent follows when it runs incidents, writes status page updates, schedules maintenance or drafts postmortems.
-  The built-in slugs (incident-response, status-page, maintenance-windows, postmortem) come with a default title and description. If the workspace has already written one, import it instead of creating it, so its content isn't overwritten. Destroying a built-in makes the agent fall back to the OpenStatus default. Any other slug is a custom playbook and needs a title and description; a workspace can have up to 20 custom playbooks.
+  Every slug works the same way. The agent's drafts look for incident-response, status-page, maintenance-windows, postmortem by slug, and the dashboard offers a starting template for each; those four don't count toward the limit of 20 other playbooks per workspace. If the workspace already has a playbook under the slug, creating the resource fails; import it instead, so its content isn't overwritten.
 ---
 
 # openstatus_playbook (Resource)
 
 Manages a playbook: markdown guidance the OpenStatus agent follows when it runs incidents, writes status page updates, schedules maintenance or drafts postmortems.
 
-The built-in slugs (`incident-response`, `status-page`, `maintenance-windows`, `postmortem`) come with a default title and description. If the workspace has already written one, import it instead of creating it, so its content isn't overwritten. Destroying a built-in makes the agent fall back to the OpenStatus default. Any other slug is a custom playbook and needs a `title` and `description`; a workspace can have up to 20 custom playbooks.
+Every slug works the same way. The agent's drafts look for `incident-response`, `status-page`, `maintenance-windows`, `postmortem` by slug, and the dashboard offers a starting template for each; those four don't count toward the limit of 20 other playbooks per workspace. If the workspace already has a playbook under the slug, creating the resource fails; import it instead, so its content isn't overwritten.
 
 ## Example Usage
 
 ```terraform
-# Override a built-in playbook. Title and description default to the
-# OpenStatus ones; destroying the resource reverts to the OpenStatus default.
-# If the workspace already wrote this playbook, import it first (see below).
+# The agent looks for incident-response, status-page, maintenance-windows and
+# postmortem by slug. If the workspace already has a playbook under the slug,
+# import it first (see below) so its content isn't overwritten.
 resource "openstatus_playbook" "incident_response" {
-  slug    = "incident-response"
-  content = <<-EOT
+  slug        = "incident-response"
+  title       = "Incident response"
+  description = "How we run an incident: severities, roles, update cadence."
+  content     = <<-EOT
     # Incident response
 
     - SEV1: customer-facing outage. Page {{oncall}} immediately.
@@ -35,8 +37,8 @@ resource "openstatus_playbook" "incident_response" {
   }
 }
 
-# A custom playbook needs a title and a description. The agent reads the
-# description to decide when to open the playbook.
+# Any other slug works the same way. The agent reads the description to decide
+# when to open the playbook.
 resource "openstatus_playbook" "vendor_outages" {
   slug        = "vendor-outages"
   title       = "Vendor outages"
@@ -50,8 +52,10 @@ resource "openstatus_playbook" "vendor_outages" {
 # in {{name}} placeholders from `variables`, and templatefile() would treat any
 # ${...} or %{...} in the markdown as Terraform template syntax.
 resource "openstatus_playbook" "postmortem" {
-  slug    = "postmortem"
-  content = file("${path.module}/playbooks/postmortem.md")
+  slug        = "postmortem"
+  title       = "Postmortem"
+  description = "The sections of our postmortems and what goes in each."
+  content     = file("${path.module}/playbooks/postmortem.md")
 
   variables = {
     review_channel = "#postmortems"
@@ -65,17 +69,17 @@ resource "openstatus_playbook" "postmortem" {
 ### Required
 
 - `content` (String) The playbook in markdown, at most 10000 characters with its variables filled in. `{{name}}` marks a variable. Leading and trailing whitespace is ignored.
-- `slug` (String) Identifies the playbook within the workspace, and is what `terraform import` takes. It uses lowercase letters, digits and single hyphens, max 64 characters. Use a built-in slug (`incident-response`, `status-page`, `maintenance-windows`, `postmortem`) to override that playbook. Changing it forces a new resource.
+- `description` (String) What the playbook covers (1 to 500 characters). The agent reads it to decide when to open the playbook.
+- `slug` (String) Identifies the playbook within the workspace, and is what `terraform import` takes. It uses lowercase letters, digits and single hyphens, max 64 characters. Changing it forces a new resource.
+- `title` (String) Name of the playbook (1 to 100 characters).
 
 ### Optional
 
-- `description` (String) What the playbook covers (1 to 500 characters). The agent reads it to decide when to open the playbook. Required for custom playbooks. For a built-in slug it defaults to the OpenStatus description when the playbook is first written, and removing it from the configuration keeps the current value.
-- `title` (String) Name of the playbook (1 to 100 characters). Required for custom playbooks. For a built-in slug it defaults to the OpenStatus title when the playbook is first written, and removing it from the configuration keeps the current value.
 - `variables` (Map of String) Values for the `{{name}}` variables in `content`, by name. Names use lowercase letters, digits and underscores; values are at most 500 characters. Every variable must be referenced in `content` and have a non-empty value. A variable referenced in `content` without a value is left as written.
 
 ### Read-Only
 
-- `created_at` (String) When the playbook was first written (RFC 3339).
+- `created_at` (String) When the playbook was created (RFC 3339).
 - `updated_at` (String) When the playbook was last changed (RFC 3339).
 
 ## Import

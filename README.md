@@ -48,7 +48,7 @@ Full documentation is available on the [Terraform Registry](https://registry.ter
 - `openstatus_status_page_component` — Status page components (monitor or static, with order and group_order)
 - `openstatus_status_page_component_group` — Component groups
 - `openstatus_private_location` — Private locations (self-hosted checker agents) and the monitors they run
-- `openstatus_playbook` — Playbooks the OpenStatus agent follows for incidents, status page updates, maintenance and postmortems (built-in or custom slugs, with `{{variables}}`)
+- `openstatus_playbook` — Playbooks the OpenStatus agent follows for incidents, status page updates, maintenance and postmortems (with `{{variables}}`)
 
 ## Data Sources
 

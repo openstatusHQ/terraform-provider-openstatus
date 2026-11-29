@@ -1,9 +1,11 @@
-# Override a built-in playbook. Title and description default to the
-# OpenStatus ones; destroying the resource reverts to the OpenStatus default.
-# If the workspace already wrote this playbook, import it first (see below).
+# The agent looks for incident-response, status-page, maintenance-windows and
+# postmortem by slug. If the workspace already has a playbook under the slug,
+# import it first (see below) so its content isn't overwritten.
 resource "openstatus_playbook" "incident_response" {
-  slug    = "incident-response"
-  content = <<-EOT
+  slug        = "incident-response"
+  title       = "Incident response"
+  description = "How we run an incident: severities, roles, update cadence."
+  content     = <<-EOT
     # Incident response
 
     - SEV1: customer-facing outage. Page {{oncall}} immediately.
@@ -17,8 +19,8 @@ resource "openstatus_playbook" "incident_response" {
   }
 }
 
-# A custom playbook needs a title and a description. The agent reads the
-# description to decide when to open the playbook.
+# Any other slug works the same way. The agent reads the description to decide
+# when to open the playbook.
 resource "openstatus_playbook" "vendor_outages" {
   slug        = "vendor-outages"
   title       = "Vendor outages"
@@ -32,8 +34,10 @@ resource "openstatus_playbook" "vendor_outages" {
 # in {{name}} placeholders from `variables`, and templatefile() would treat any
 # ${...} or %{...} in the markdown as Terraform template syntax.
 resource "openstatus_playbook" "postmortem" {
-  slug    = "postmortem"
-  content = file("${path.module}/playbooks/postmortem.md")
+  slug        = "postmortem"
+  title       = "Postmortem"
+  description = "The sections of our postmortems and what goes in each."
+  content     = file("${path.module}/playbooks/postmortem.md")
 
   variables = {
     review_channel = "#postmortems"

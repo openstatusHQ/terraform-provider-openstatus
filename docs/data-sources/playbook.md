@@ -3,12 +3,12 @@
 page_title: "openstatus_playbook Data Source - terraform-provider-openstatus"
 subcategory: ""
 description: |-
-  Fetches a playbook the workspace has written, including its content. A built-in slug the workspace has never written is not found.
+  Fetches a playbook the workspace has written, including its content. A slug the workspace has no playbook under is not found.
 ---
 
 # openstatus_playbook (Data Source)
 
-Fetches a playbook the workspace has written, including its content. A built-in slug the workspace has never written is not found.
+Fetches a playbook the workspace has written, including its content. A slug the workspace has no playbook under is not found.
 
 ## Example Usage
 

@@ -97,9 +97,9 @@ resource "openstatus_playbook" "vendor" {
 	}
 }
 
-// Built-in slugs are written with UpdatePlaybook and default their title and
-// description; destroying one reverts the agent to the OpenStatus default.
-func TestAccBuiltinPlaybook(t *testing.T) {
+// A slug the agent looks up (incident-response) is created like any other,
+// with a title and description, on a workspace that hasn't written it yet.
+func TestAccSuggestedSlugPlaybook(t *testing.T) {
 	server, fake := testutil.NewServer(t)
 	cfg := testutil.ProviderConfig(server)
 
@@ -109,8 +109,10 @@ func TestAccBuiltinPlaybook(t *testing.T) {
 			{
 				Config: cfg + `
 resource "openstatus_playbook" "ir" {
-  slug    = "incident-response"
-  content = "SEV1: page {{oncall}} within 5 minutes."
+  slug        = "incident-response"
+  title       = "How we run incidents"
+  description = "Severities, roles and update cadence."
+  content     = "SEV1: page {{oncall}} within 5 minutes."
 
   variables = {
     oncall = "@sre"
@@ -118,37 +120,27 @@ resource "openstatus_playbook" "ir" {
 }
 `,
 				Check: resource.ComposeAggregateTestCheckFunc(
-					resource.TestCheckResourceAttr("openstatus_playbook.ir", "title", "Incident response"),
-					resource.TestCheckResourceAttrSet("openstatus_playbook.ir", "description"),
+					resource.TestCheckResourceAttr("openstatus_playbook.ir", "title", "How we run incidents"),
+					func(*terraform.State) error {
+						if fake.Playbook("incident-response") == nil {
+							return fmt.Errorf("playbook was not stored")
+						}
+						return nil
+					},
 				),
 			},
 			{
-				// Setting a title later overrides the default.
+				// A new slug is a new playbook: the old one is deleted.
 				Config: cfg + `
 resource "openstatus_playbook" "ir" {
-  slug    = "incident-response"
-  title   = "How we run incidents"
-  content = "SEV1: page {{oncall}} within 5 minutes."
-
-  variables = {
-    oncall = "@sre"
-  }
-}
-`,
-				Check: resource.TestCheckResourceAttr("openstatus_playbook.ir", "title", "How we run incidents"),
-			},
-			{
-				// Moving to another built-in replaces the resource; its
-				// default title must not be carried over from the old one.
-				Config: cfg + `
-resource "openstatus_playbook" "ir" {
-  slug    = "postmortem"
-  content = "Timeline, impact, root cause, follow-ups."
+  slug        = "postmortem"
+  title       = "Postmortem"
+  description = "The sections of our postmortems."
+  content     = "Timeline, impact, root cause, follow-ups."
 }
 `,
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr("openstatus_playbook.ir", "slug", "postmortem"),
-					resource.TestCheckResourceAttr("openstatus_playbook.ir", "title", "Postmortem"),
 					resource.TestCheckNoResourceAttr("openstatus_playbook.ir", "variables"),
 					func(*terraform.State) error {
 						if fake.Playbook("incident-response") != nil {
@@ -162,17 +154,19 @@ resource "openstatus_playbook" "ir" {
 	})
 }
 
-// A built-in the workspace already wrote must be imported, not overwritten:
+// A playbook the workspace already wrote must be imported, not overwritten:
 // create would replace its content and a later destroy would delete it.
-func TestAccBuiltinPlaybookAlreadyWritten(t *testing.T) {
+func TestAccPlaybookAlreadyExists(t *testing.T) {
 	server, fake := testutil.NewServer(t)
 	cfg := testutil.ProviderConfig(server)
 	fake.SeedPlaybook("postmortem", "Our postmortems", "Written in the dashboard.", "Hand-written template.")
 
 	config := cfg + `
 resource "openstatus_playbook" "pm" {
-  slug    = "postmortem"
-  content = "Hand-written template."
+  slug        = "postmortem"
+  title       = "Our postmortems"
+  description = "Written in the dashboard."
+  content     = "Hand-written template."
 }
 `
 	resource.Test(t, resource.TestCase{
@@ -183,8 +177,6 @@ resource "openstatus_playbook" "pm" {
 				ExpectError: regexp.MustCompile(`Playbook already exists`),
 			},
 			{
-				// After an import, the stored title is kept rather than
-				// reset or pinned to the default.
 				Config:             config,
 				ResourceName:       "openstatus_playbook.pm",
 				ImportState:        true,
@@ -192,22 +184,25 @@ resource "openstatus_playbook" "pm" {
 				ImportStatePersist: true,
 			},
 			{
+				// The imported state matches the configuration.
+				Config:   config,
+				PlanOnly: true,
+			},
+			{
 				Config: cfg + `
 resource "openstatus_playbook" "pm" {
-  slug    = "postmortem"
-  content = "Updated template."
+  slug        = "postmortem"
+  title       = "Our postmortems"
+  description = "Written in the dashboard."
+  content     = "Updated template."
 }
 `,
-				Check: resource.ComposeAggregateTestCheckFunc(
-					resource.TestCheckResourceAttr("openstatus_playbook.pm", "title", "Our postmortems"),
-					func(*terraform.State) error {
-						p := fake.Playbook("postmortem")
-						if p.GetContent() != "Updated template." || p.GetTitle() != "Our postmortems" {
-							return fmt.Errorf("stored playbook = %q / %q, want updated content and the original title", p.GetTitle(), p.GetContent())
-						}
-						return nil
-					},
-				),
+				Check: func(*terraform.State) error {
+					if p := fake.Playbook("postmortem"); p.GetContent() != "Updated template." {
+						return fmt.Errorf("stored content = %q, want the updated template", p.GetContent())
+					}
+					return nil
+				},
 			},
 		},
 	})
@@ -231,9 +226,11 @@ resource "terraform_data" "content" {
 }
 
 resource "openstatus_playbook" "sp" {
-  slug      = "status-page"
-  content   = terraform_data.content.output
-  variables = { tone = "calm" }
+  slug        = "status-page"
+  title       = "Status page"
+  description = "How we write updates."
+  content     = terraform_data.content.output
+  variables   = { tone = "calm" }
 }
 `,
 				ExpectError: regexp.MustCompile(`Unused variable`),
@@ -258,18 +255,21 @@ func TestAccPlaybookValidation(t *testing.T) {
 			{
 				Config: cfg + `
 resource "openstatus_playbook" "x" {
-  slug    = "custom"
-  content = "Hello."
+  slug        = "custom"
+  description = "Says hello."
+  content     = "Hello."
 }
 `,
-				ExpectError: regexp.MustCompile(`title is required`),
+				ExpectError: regexp.MustCompile(`"title" is required`),
 			},
 			{
 				Config: cfg + `
 resource "openstatus_playbook" "x" {
-  slug      = "status-page"
-  content   = "No variables here."
-  variables = { tone = "calm" }
+  slug        = "status-page"
+  title       = "Status page"
+  description = "How we write updates."
+  content     = "No variables here."
+  variables   = { tone = "calm" }
 }
 `,
 				ExpectError: regexp.MustCompile(`not referenced in content`),
@@ -277,8 +277,10 @@ resource "openstatus_playbook" "x" {
 			{
 				Config: cfg + `
 resource "openstatus_playbook" "x" {
-  slug    = "Not_A_Slug"
-  content = "Hello."
+  slug        = "Not_A_Slug"
+  title       = "Hello"
+  description = "Says hello."
+  content     = "Hello."
 }
 `,
 				ExpectError: regexp.MustCompile(`lowercase letters, digits and single hyphens`),
@@ -297,8 +299,10 @@ func TestAccPlaybookDataSources(t *testing.T) {
 			{
 				Config: cfg + `
 resource "openstatus_playbook" "sp" {
-  slug    = "status-page"
-  content = "Sign off as {{team}}."
+  slug        = "status-page"
+  title       = "Status page"
+  description = "How we write updates."
+  content     = "Sign off as {{team}}."
 
   # Created after the custom playbook, so the list must reorder them.
   depends_on = [openstatus_playbook.custom]
@@ -328,7 +332,7 @@ data "openstatus_playbooks" "all" {
 					resource.TestCheckResourceAttr("data.openstatus_playbook.sp", "content", "Sign off as {{team}}."),
 					resource.TestCheckResourceAttr("data.openstatus_playbook.sp", "variables.team", "The Acme team"),
 					resource.TestCheckResourceAttr("data.openstatus_playbooks.all", "playbooks.#", "2"),
-					// Built-ins are listed ahead of custom playbooks.
+					// The suggested slugs are listed ahead of the others.
 					resource.TestCheckResourceAttr("data.openstatus_playbooks.all", "playbooks.0.slug", "status-page"),
 					resource.TestCheckResourceAttr("data.openstatus_playbooks.all", "playbooks.1.slug", "vendor-outages"),
 				),

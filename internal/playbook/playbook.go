@@ -6,7 +6,6 @@ package playbook
 import (
 	"fmt"
 	"regexp"
-	"slices"
 	"sort"
 	"strings"
 	"unicode/utf16"
@@ -30,18 +29,14 @@ const (
 	maxVariableValueChars = 500
 )
 
-// BuiltinSlugs come with a default title, description and template. They are
-// written with UpdatePlaybook (CreatePlaybook refuses them), and deleting one
-// makes the agent fall back to the OpenStatus default.
-var BuiltinSlugs = []string{
+// SuggestedSlugs are the slugs the agent's drafts look up and the dashboard
+// offers a template for. The API treats them like any other slug, except that
+// they don't count toward the limit on playbooks.
+var SuggestedSlugs = []string{
 	"incident-response",
 	"status-page",
 	"maintenance-windows",
 	"postmortem",
-}
-
-func IsBuiltinSlug(slug string) bool {
-	return slices.Contains(BuiltinSlugs, slug)
 }
 
 var (

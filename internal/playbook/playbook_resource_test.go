@@ -62,46 +62,6 @@ func TestValidateContent(t *testing.T) {
 	}
 }
 
-func TestValidateModel_CustomSlugNeedsTitleAndDescription(t *testing.T) {
-	data := playbookModel{
-		Slug:        types.StringValue("vendor-outages"),
-		Title:       types.StringNull(),
-		Description: types.StringNull(),
-		Content:     types.StringValue("Check the vendor status page."),
-		Variables:   types.MapNull(types.StringType),
-	}
-	diags := validateModel(context.Background(), data)
-	if diags.ErrorsCount() != 2 {
-		t.Fatalf("got %d errors, want 2 (title and description): %v", diags.ErrorsCount(), diags)
-	}
-}
-
-func TestValidateModel_BuiltinSlugUsesDefaults(t *testing.T) {
-	data := playbookModel{
-		Slug:        types.StringValue("incident-response"),
-		Title:       types.StringNull(),
-		Description: types.StringNull(),
-		Content:     types.StringValue("SEV1: page everyone."),
-		Variables:   types.MapNull(types.StringType),
-	}
-	if diags := validateModel(context.Background(), data); diags.HasError() {
-		t.Fatalf("unexpected error: %v", diags)
-	}
-}
-
-func TestValidateModel_UnknownSlugSkipsTitleCheck(t *testing.T) {
-	data := playbookModel{
-		Slug:        types.StringUnknown(),
-		Title:       types.StringNull(),
-		Description: types.StringNull(),
-		Content:     types.StringValue("Anything."),
-		Variables:   types.MapNull(types.StringType),
-	}
-	if diags := validateModel(context.Background(), data); diags.HasError() {
-		t.Fatalf("unexpected error: %v", diags)
-	}
-}
-
 func TestValidateModel_UnknownVariableSkipsVariableChecks(t *testing.T) {
 	m := types.MapValueMust(types.StringType, map[string]attr.Value{"unused": types.StringUnknown()})
 	data := playbookModel{
@@ -154,21 +114,16 @@ func TestVariablesFromModel_NullReportedAlongsideUnknown(t *testing.T) {
 func TestNewUpdateRequest(t *testing.T) {
 	data := playbookModel{
 		Slug:        types.StringValue("status-page"),
-		Title:       types.StringUnknown(),
-		Description: types.StringNull(),
+		Title:       types.StringValue("Status page voice"),
+		Description: types.StringValue("How we write updates."),
 		Content:     types.StringValue("Be brief."),
 	}
 	req := newUpdateRequest(data, map[string]string{})
-	if req.HasTitle() || req.HasDescription() {
-		t.Error("unknown or null title/description must be left out so the API keeps the stored value")
+	if req.GetTitle() != "Status page voice" || req.GetDescription() != "How we write updates." {
+		t.Errorf("title/description = %q / %q, want the configured values", req.GetTitle(), req.GetDescription())
 	}
 	if req.GetVariables() == nil {
 		t.Error("variables must always be sent: UpdatePlaybook replaces them")
-	}
-
-	data.Title = types.StringValue("Status page voice")
-	if req := newUpdateRequest(data, nil); !req.HasTitle() || req.GetTitle() != "Status page voice" {
-		t.Error("known title must be sent")
 	}
 }
 

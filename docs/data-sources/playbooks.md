@@ -3,13 +3,13 @@
 page_title: "openstatus_playbooks Data Source - terraform-provider-openstatus"
 subcategory: ""
 description: |-
-  Lists the playbooks the workspace has written: built-in slugs first, then custom ones by age.
+  Lists the playbooks the workspace has written: incident-response, status-page, maintenance-windows and postmortem first, then the rest by age.
   Content is not included; use the openstatus_playbook data source to fetch one by slug.
 ---
 
 # openstatus_playbooks (Data Source)
 
-Lists the playbooks the workspace has written: built-in slugs first, then custom ones by age.
+Lists the playbooks the workspace has written: `incident-response`, `status-page`, `maintenance-windows` and `postmortem` first, then the rest by age.
 
 Content is not included; use the `openstatus_playbook` data source to fetch one by slug.
 
