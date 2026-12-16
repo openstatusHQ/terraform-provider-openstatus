@@ -1,0 +1,308 @@
+package webhook
+
+import (
+	"context"
+	"fmt"
+
+	"terraform-provider-openstatus/internal/client"
+
+	webhookv1 "buf.build/gen/go/openstatus/api/protocolbuffers/go/openstatus/webhook/v1"
+
+	"connectrpc.com/connect"
+
+	"github.com/hashicorp/terraform-plugin-framework-validators/setvalidator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/types"
+)
+
+var (
+	_ resource.Resource                = (*webhookEndpointResource)(nil)
+	_ resource.ResourceWithConfigure   = (*webhookEndpointResource)(nil)
+	_ resource.ResourceWithImportState = (*webhookEndpointResource)(nil)
+)
+
+func NewWebhookEndpointResource() resource.Resource {
+	return &webhookEndpointResource{}
+}
+
+type webhookEndpointResource struct {
+	client *client.Client
+}
+
+type webhookEndpointModel struct {
+	ID          types.String `tfsdk:"id"`
+	URL         types.String `tfsdk:"url"`
+	Description types.String `tfsdk:"description"`
+	EventTypes  types.Set    `tfsdk:"event_types"`
+	Status      types.String `tfsdk:"status"`
+	Secret      types.String `tfsdk:"secret"`
+	CreatedAt   types.String `tfsdk:"created_at"`
+	UpdatedAt   types.String `tfsdk:"updated_at"`
+}
+
+func (r *webhookEndpointResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
+	resp.TypeName = req.ProviderTypeName + "_webhook_endpoint"
+}
+
+func (r *webhookEndpointResource) Configure(_ context.Context, req resource.ConfigureRequest, _ *resource.ConfigureResponse) {
+	if req.ProviderData == nil {
+		return
+	}
+	r.client = req.ProviderData.(providerConfig).Client
+}
+
+func (r *webhookEndpointResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
+	resp.Schema = schema.Schema{
+		MarkdownDescription: "Manages a webhook endpoint that receives OpenStatus workspace events as JSON POST requests signed per Standard Webhooks.\n\n" +
+			"A workspace can have at most 10 webhook endpoints. Reading or importing an endpoint calls `GetWebhookEndpoint` which returns the signing secret and therefore requires the `notifications:write` permission on your API token. " +
+			"Runtime and rotation fields (`disabled_reason`, `disabled_at`, `previous_secret`, `previous_secret_expires_at`) are exposed on the `openstatus_webhook_endpoint` data source.",
+		Attributes: map[string]schema.Attribute{
+			"id": schema.StringAttribute{
+				Computed:      true,
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+			},
+			"url": schema.StringAttribute{
+				Required:            true,
+				MarkdownDescription: "HTTPS URL to POST events to (1 to 2048 characters). Private, loopback, and link-local IPs as well as internal hostnames are rejected by the API.",
+				Validators: []validator.String{
+					stringvalidator.LengthBetween(1, maxURLChars),
+					httpsURLValidator{},
+				},
+			},
+			"description": schema.StringAttribute{
+				Optional:            true,
+				MarkdownDescription: "Description of what the endpoint is for (up to 256 characters).",
+				Validators:          []validator.String{stringvalidator.LengthAtMost(maxDescriptionChars)},
+			},
+			"event_types": schema.SetAttribute{
+				Required:    true,
+				ElementType: types.StringType,
+				MarkdownDescription: "Event types this endpoint subscribes to (1 to 50 items), formatted as `<resource>.<verb>` where resource is one of `status_report`, `maintenance`, `incident`, `monitor`, `status_page`, `page_component`, `notification`, `private_location` and verb is `created`, `updated`, or `deleted`. " +
+					"`webhook.test` cannot be subscribed to.",
+				Validators: []validator.Set{
+					setvalidator.SizeBetween(minEventTypes, maxEventTypes),
+					setvalidator.ValueStringsAre(
+						stringvalidator.LengthBetween(1, maxEventTypeChars),
+						stringvalidator.NoneOf("webhook.test"),
+					),
+				},
+			},
+			"status": schema.StringAttribute{
+				Optional:            true,
+				Computed:            true,
+				Default:             stringdefault.StaticString("active"),
+				MarkdownDescription: "Whether the endpoint receives deliveries: `active` or `disabled`. Defaults to `active`.",
+				Validators:          []validator.String{stringvalidator.OneOf("active", "disabled")},
+			},
+			"secret": schema.StringAttribute{
+				Computed:            true,
+				Sensitive:           true,
+				MarkdownDescription: "Signing secret (`whsec_` prefix) generated by OpenStatus. Treat it as a secret.",
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+			},
+			"created_at": schema.StringAttribute{
+				Computed:      true,
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+			},
+			"updated_at": schema.StringAttribute{Computed: true},
+		},
+	}
+}
+
+func (r *webhookEndpointResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
+	var data webhookEndpointModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	eventTypes, diags := sortedEventTypes(ctx, data.EventTypes)
+	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	apiReq := &webhookv1.CreateWebhookEndpointRequest{}
+	apiReq.SetUrl(data.URL.ValueString())
+	apiReq.SetEventTypes(eventTypes)
+	if !data.Description.IsNull() && data.Description.ValueString() != "" {
+		apiReq.SetDescription(data.Description.ValueString())
+	}
+
+	apiResp, err := r.client.Webhook.CreateWebhookEndpoint(ctx, connect.NewRequest(apiReq))
+	if err != nil {
+		resp.Diagnostics.AddError("Error creating webhook endpoint", err.Error())
+		return
+	}
+
+	endpoint := apiResp.Msg.GetEndpoint()
+	createdSecret := endpoint.GetSecret()
+
+	// CreateWebhookEndpoint has no status field and always creates an active
+	// endpoint. Apply disabled via UpdateWebhookEndpoint in the same apply.
+	if data.Status.ValueString() == "disabled" {
+		updateReq := &webhookv1.UpdateWebhookEndpointRequest{}
+		updateReq.SetId(endpoint.GetId())
+		updateReq.SetStatus(webhookv1.WebhookEndpointStatus_WEBHOOK_ENDPOINT_STATUS_DISABLED)
+
+		updateResp, updateErr := r.client.Webhook.UpdateWebhookEndpoint(ctx, connect.NewRequest(updateReq))
+		if updateErr != nil {
+			resp.Diagnostics.AddError(
+				"Error disabling webhook endpoint",
+				"The webhook endpoint was created but status could not be set to disabled: "+updateErr.Error(),
+			)
+			resp.Diagnostics.Append(webhookEndpointAPIToModel(ctx, endpoint, &data)...)
+			resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+			return
+		}
+		endpoint = updateResp.Msg.GetEndpoint()
+		if !endpoint.HasSecret() && createdSecret != "" {
+			data.Secret = types.StringValue(createdSecret)
+		}
+	}
+
+	resp.Diagnostics.Append(webhookEndpointAPIToModel(ctx, endpoint, &data)...)
+	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+}
+
+func (r *webhookEndpointResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
+	var data webhookEndpointModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	getReq := &webhookv1.GetWebhookEndpointRequest{}
+	getReq.SetId(data.ID.ValueString())
+
+	apiResp, err := r.client.Webhook.GetWebhookEndpoint(ctx, connect.NewRequest(getReq))
+	if err != nil {
+		if client.IsNotFound(err) {
+			resp.State.RemoveResource(ctx)
+			return
+		}
+		resp.Diagnostics.AddError("Error reading webhook endpoint", err.Error())
+		return
+	}
+
+	resp.Diagnostics.Append(webhookEndpointAPIToModel(ctx, apiResp.Msg.GetEndpoint(), &data)...)
+	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+}
+
+func (r *webhookEndpointResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	var data webhookEndpointModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	var state webhookEndpointModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	eventTypes, diags := sortedEventTypes(ctx, data.EventTypes)
+	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	updateReq := newUpdateRequest(state.ID.ValueString(), data, eventTypes)
+
+	apiResp, err := r.client.Webhook.UpdateWebhookEndpoint(ctx, connect.NewRequest(updateReq))
+	if err != nil {
+		resp.Diagnostics.AddError("Error updating webhook endpoint", err.Error())
+		return
+	}
+
+	// UpdateWebhookEndpointResponse omits secret, so preserve the existing one.
+	if data.Secret.IsUnknown() || data.Secret.IsNull() {
+		data.Secret = state.Secret
+	}
+
+	resp.Diagnostics.Append(webhookEndpointAPIToModel(ctx, apiResp.Msg.GetEndpoint(), &data)...)
+	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+}
+
+func (r *webhookEndpointResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
+	var data webhookEndpointModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	deleteReq := &webhookv1.DeleteWebhookEndpointRequest{}
+	deleteReq.SetId(data.ID.ValueString())
+
+	_, err := r.client.Webhook.DeleteWebhookEndpoint(ctx, connect.NewRequest(deleteReq))
+	if err != nil && !client.IsNotFound(err) {
+		resp.Diagnostics.AddError("Error deleting webhook endpoint", err.Error())
+	}
+}
+
+func (r *webhookEndpointResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), types.StringValue(req.ID))...)
+}
+
+// newUpdateRequest respects the API CEL constraint that description and
+// clear_description cannot both be set.
+func newUpdateRequest(id string, data webhookEndpointModel, eventTypes []string) *webhookv1.UpdateWebhookEndpointRequest {
+	req := &webhookv1.UpdateWebhookEndpointRequest{}
+	req.SetId(id)
+	req.SetUrl(data.URL.ValueString())
+	req.SetEventTypes(eventTypes)
+	req.SetStatus(statusToProto(data.Status.ValueString()))
+
+	if data.Description.IsNull() || data.Description.ValueString() == "" {
+		req.SetClearDescription(true)
+	} else {
+		req.Set_Description(data.Description.ValueString())
+	}
+	return req
+}
+
+func webhookEndpointAPIToModel(ctx context.Context, api *webhookv1.WebhookEndpoint, data *webhookEndpointModel) diag.Diagnostics {
+	var diags diag.Diagnostics
+
+	data.ID = types.StringValue(api.GetId())
+	data.URL = types.StringValue(api.GetUrl())
+
+	if api.HasDescription() && api.GetDescription() != "" {
+		data.Description = types.StringValue(api.GetDescription())
+	} else if !data.Description.IsNull() && !data.Description.IsUnknown() && data.Description.ValueString() == "" {
+		data.Description = types.StringValue("")
+	} else {
+		data.Description = types.StringNull()
+	}
+
+	if v, ok := statusFromProto(api.GetStatus()); ok {
+		data.Status = types.StringValue(v)
+	} else if api.GetStatus() != webhookv1.WebhookEndpointStatus_WEBHOOK_ENDPOINT_STATUS_UNSPECIFIED {
+		diags.AddWarning(
+			"Unknown webhook endpoint status",
+			fmt.Sprintf("OpenStatus returned status %q which this provider version does not recognize.", api.GetStatus()),
+		)
+	}
+
+	if api.HasSecret() {
+		data.Secret = types.StringValue(api.GetSecret())
+	}
+
+	eventTypesSet, d := types.SetValueFrom(ctx, types.StringType, api.GetEventTypes())
+	diags.Append(d...)
+	data.EventTypes = eventTypesSet
+
+	data.CreatedAt = types.StringValue(api.GetCreatedAt())
+	data.UpdatedAt = types.StringValue(api.GetUpdatedAt())
+
+	return diags
+}

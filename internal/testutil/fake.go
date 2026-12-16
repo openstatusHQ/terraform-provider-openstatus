@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+	"time"
 
 	monitorv1connect "buf.build/gen/go/openstatus/api/connectrpc/go/openstatus/monitor/v1/monitorv1connect"
 	notificationv1connect "buf.build/gen/go/openstatus/api/connectrpc/go/openstatus/notification/v1/notificationv1connect"
@@ -16,6 +17,7 @@ import (
 	playbookv1 "buf.build/gen/go/openstatus/api/protocolbuffers/go/openstatus/playbook/v1"
 	privatelocationv1 "buf.build/gen/go/openstatus/api/protocolbuffers/go/openstatus/private_location/v1"
 	statuspagev1 "buf.build/gen/go/openstatus/api/protocolbuffers/go/openstatus/status_page/v1"
+	webhookv1 "buf.build/gen/go/openstatus/api/protocolbuffers/go/openstatus/webhook/v1"
 
 	"connectrpc.com/connect"
 )
@@ -38,9 +40,11 @@ type Fake struct {
 	statusPages      map[string]*statuspagev1.StatusPage
 	components       map[string]*statuspagev1.PageComponent
 	groups           map[string]*statuspagev1.PageComponentGroup
-	privateLocations map[string]*privatelocationv1.PrivateLocation
-	playbooks        map[string]*playbookv1.Playbook
-	playbookOrder    []string
+	privateLocations     map[string]*privatelocationv1.PrivateLocation
+	playbooks            map[string]*playbookv1.Playbook
+	playbookOrder        []string
+	webhookEndpoints     map[string]*webhookv1.WebhookEndpoint
+	webhookEndpointOrder []string
 }
 
 func NewFake() *Fake {
@@ -57,6 +61,7 @@ func NewFake() *Fake {
 		groups:           map[string]*statuspagev1.PageComponentGroup{},
 		privateLocations: map[string]*privatelocationv1.PrivateLocation{},
 		playbooks:        map[string]*playbookv1.Playbook{},
+		webhookEndpoints: map[string]*webhookv1.WebhookEndpoint{},
 	}
 }
 
@@ -196,6 +201,12 @@ func (f *Fake) RecordHeartbeatPing(id, at string, kind monitorv1.HeartbeatPingKi
 	m.SetLastPingAt(at)
 	m.SetLastPingKind(kind)
 	m.SetStatus(status)
+	if m.GetActive() {
+		if parsed, err := time.Parse(time.RFC3339, at); err == nil {
+			due := parsed.Add(time.Duration(m.GetPeriod()+m.GetGrace()) * time.Second)
+			m.SetNextDueAt(due.UTC().Format("2006-01-02T15:04:05.000Z"))
+		}
+	}
 }
 
 func (s *monitorService) UpdateHTTPMonitor(_ context.Context, req *connect.Request[monitorv1.UpdateHTTPMonitorRequest]) (*connect.Response[monitorv1.UpdateHTTPMonitorResponse], error) {

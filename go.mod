@@ -3,8 +3,8 @@ module terraform-provider-openstatus
 go 1.25.8
 
 require (
-	buf.build/gen/go/openstatus/api/connectrpc/go v1.21.0-20261128140431-75bfd810f37c.1
-	buf.build/gen/go/openstatus/api/protocolbuffers/go v1.36.12-20261128140431-75bfd810f37c.2
+	buf.build/gen/go/openstatus/api/connectrpc/go v1.21.0-20261216134439-d3f3077a43f5.1
+	buf.build/gen/go/openstatus/api/protocolbuffers/go v1.36.12-20261216134439-d3f3077a43f5.2
 	connectrpc.com/connect v1.21.0
 	github.com/hashicorp/terraform-plugin-framework v1.19.0
 	github.com/hashicorp/terraform-plugin-framework-validators v0.19.0

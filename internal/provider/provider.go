@@ -10,6 +10,7 @@ import (
 	"terraform-provider-openstatus/internal/playbook"
 	"terraform-provider-openstatus/internal/privatelocation"
 	"terraform-provider-openstatus/internal/statuspage"
+	"terraform-provider-openstatus/internal/webhook"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/provider"
@@ -35,7 +36,7 @@ type openstatusProviderModel struct {
 
 func (p *openstatusProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp *provider.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "The OpenStatus provider allows you to manage monitors, status pages, notifications, private locations, and playbooks.",
+		MarkdownDescription: "The OpenStatus provider allows you to manage monitors, status pages, notifications, private locations, playbooks, and webhook endpoints.",
 		Attributes: map[string]schema.Attribute{
 			"api_token": schema.StringAttribute{
 				MarkdownDescription: "OpenStatus API token. Can also be set via the `OPENSTATUS_API_TOKEN` environment variable.",
@@ -92,6 +93,8 @@ func (p *openstatusProvider) DataSources(_ context.Context) []func() datasource.
 		privatelocation.NewPrivateLocationsDataSource,
 		playbook.NewPlaybookDataSource,
 		playbook.NewPlaybooksDataSource,
+		webhook.NewWebhookEndpointDataSource,
+		webhook.NewWebhookEndpointsDataSource,
 	}
 }
 
@@ -109,5 +112,6 @@ func (p *openstatusProvider) Resources(_ context.Context) []func() resource.Reso
 		statuspage.NewComponentGroupResource,
 		privatelocation.NewPrivateLocationResource,
 		playbook.NewPlaybookResource,
+		webhook.NewWebhookEndpointResource,
 	}
 }

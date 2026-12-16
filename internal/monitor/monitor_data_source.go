@@ -46,6 +46,7 @@ type monitorDataSourceModel struct {
 	PingURL            types.String `tfsdk:"ping_url"`
 	LastPingAt         types.String `tfsdk:"last_ping_at"`
 	LastPingKind       types.String `tfsdk:"last_ping_kind"`
+	NextDueAt          types.String `tfsdk:"next_due_at"`
 }
 
 func (d *monitorDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -100,6 +101,10 @@ func (d *monitorDataSource) Schema(_ context.Context, _ datasource.SchemaRequest
 			"last_ping_kind": schema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "What the last ping reported, `success` or `fail`. Only set for heartbeat monitors that have received a ping.",
+			},
+			"next_due_at": schema.StringAttribute{
+				Computed:            true,
+				MarkdownDescription: "Time the next ping is due (last ping + period + grace) in ISO 8601. Only set for active heartbeat monitors that have received a ping.",
 			},
 		},
 	}
@@ -204,6 +209,9 @@ func (d *monitorDataSource) Read(ctx context.Context, req datasource.ReadRequest
 		}
 		if kind, ok := heartbeatPingKindFromAPI[m.GetLastPingKind()]; ok {
 			data.LastPingKind = types.StringValue(kind)
+		}
+		if m.HasNextDueAt() {
+			data.NextDueAt = types.StringValue(m.GetNextDueAt())
 		}
 		if m.GetStatus() != monitorv1.MonitorStatus_MONITOR_STATUS_UNSPECIFIED {
 			data.Status = types.StringValue(MapMonitorStatusFromAPI(m.GetStatus()))

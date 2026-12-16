@@ -12,6 +12,7 @@ import (
 	playbookv1connect "buf.build/gen/go/openstatus/api/connectrpc/go/openstatus/playbook/v1/playbookv1connect"
 	privatelocationv1connect "buf.build/gen/go/openstatus/api/connectrpc/go/openstatus/private_location/v1/private_locationv1connect"
 	statuspagev1connect "buf.build/gen/go/openstatus/api/connectrpc/go/openstatus/status_page/v1/status_pagev1connect"
+	webhookv1connect "buf.build/gen/go/openstatus/api/connectrpc/go/openstatus/webhook/v1/webhookv1connect"
 
 	"connectrpc.com/connect"
 
@@ -48,6 +49,7 @@ func NewServer(t *testing.T) (*httptest.Server, *Fake) {
 	mux.Handle(statuspagev1connect.NewStatusPageServiceHandler(&statusPageService{f: fake}, opts))
 	mux.Handle(privatelocationv1connect.NewPrivateLocationServiceHandler(&privateLocationService{f: fake}, opts))
 	mux.Handle(playbookv1connect.NewPlaybookServiceHandler(&playbookService{f: fake}, opts))
+	mux.Handle(webhookv1connect.NewWebhookServiceHandler(&webhookService{f: fake}, opts))
 
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
