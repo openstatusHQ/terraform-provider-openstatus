@@ -35,6 +35,7 @@ output "monitor_name" {
 - `last_ping_kind` (String) What the last ping reported, `success` or `fail`. Only set for heartbeat monitors that have received a ping.
 - `method` (String)
 - `name` (String)
+- `next_due_at` (String) Time the next ping is due (last ping + period + grace) in ISO 8601. Only set for active heartbeat monitors that have received a ping.
 - `period` (Number) Expected time between pings, in seconds. Only set for heartbeat monitors.
 - `periodicity` (String)
 - `ping_url` (String, Sensitive) URL the job requests each time it runs. Only set for heartbeat monitors.

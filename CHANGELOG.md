@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **`openstatus_webhook_endpoint`** (resource): manages workspace webhook endpoints receiving Standard Webhooks signed events (`url`, `event_types`, `description`, `status`, computed sensitive `secret`). Supports `active`/`disabled` status (including creating directly as `disabled`), clearing `description` when omitted, and importing by ID (requires `notifications:write`).
+- **`openstatus_webhook_endpoint`** and **`openstatus_webhook_endpoints`** (data sources): look up a webhook endpoint by ID (including `secret`, `previous_secret`, `previous_secret_expires_at`, `disabled_reason`, and `disabled_at`) or list all webhook endpoints in the workspace.
+- **`next_due_at`** on the **`openstatus_monitor`** data source: exposes when the next heartbeat ping is due (`last_ping_at + period + grace`, ISO 8601) for active heartbeat monitors that have received a ping.
+
+### Changed
+
+- Bumped the OpenStatus API SDK (`buf.build/openstatus/api`).
+
 ## v0.8.0
 
 ### Added

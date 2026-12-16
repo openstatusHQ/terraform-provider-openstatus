@@ -9,6 +9,7 @@ import (
 	playbookv1connect "buf.build/gen/go/openstatus/api/connectrpc/go/openstatus/playbook/v1/playbookv1connect"
 	privatelocationv1connect "buf.build/gen/go/openstatus/api/connectrpc/go/openstatus/private_location/v1/private_locationv1connect"
 	statuspagev1connect "buf.build/gen/go/openstatus/api/connectrpc/go/openstatus/status_page/v1/status_pagev1connect"
+	webhookv1connect "buf.build/gen/go/openstatus/api/connectrpc/go/openstatus/webhook/v1/webhookv1connect"
 
 	"connectrpc.com/connect"
 )
@@ -33,6 +34,7 @@ type Client struct {
 	StatusPage      statuspagev1connect.StatusPageServiceClient
 	PrivateLocation privatelocationv1connect.PrivateLocationServiceClient
 	Playbook        playbookv1connect.PlaybookServiceClient
+	Webhook         webhookv1connect.WebhookServiceClient
 }
 
 func authInterceptor(apiKey string) connect.UnaryInterceptorFunc {
@@ -60,5 +62,6 @@ func New(baseURL, apiKey string) *Client {
 		StatusPage:      statuspagev1connect.NewStatusPageServiceClient(httpClient, baseURL, opts...),
 		PrivateLocation: privatelocationv1connect.NewPrivateLocationServiceClient(httpClient, baseURL, opts...),
 		Playbook:        playbookv1connect.NewPlaybookServiceClient(httpClient, baseURL, opts...),
+		Webhook:         webhookv1connect.NewWebhookServiceClient(httpClient, baseURL, opts...),
 	}
 }
