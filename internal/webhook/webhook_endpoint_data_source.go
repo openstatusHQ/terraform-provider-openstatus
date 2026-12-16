@@ -117,6 +117,10 @@ func (d *webhookEndpointDataSource) Read(ctx context.Context, req datasource.Rea
 	}
 
 	api := apiResp.Msg.GetEndpoint()
+	if api == nil {
+		resp.Diagnostics.AddError("Webhook endpoint not found", "No webhook endpoint returned for ID: "+data.ID.ValueString())
+		return
+	}
 	data.ID = types.StringValue(api.GetId())
 	data.URL = types.StringValue(api.GetUrl())
 	data.Description = optionalString(api.HasDescription(), api.GetDescription())

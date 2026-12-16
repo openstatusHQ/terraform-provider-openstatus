@@ -13,12 +13,15 @@ import (
 )
 
 func TestNewUpdateRequest_DescriptionPresence(t *testing.T) {
-	t.Run("sets description without clear_description", func(t *testing.T) {
+	t.Run("sets description without clear_description and omits unchanged status", func(t *testing.T) {
+		state := webhookEndpointModel{
+			Status: types.StringValue("active"),
+		}
 		req := newUpdateRequest("wh_1", webhookEndpointModel{
 			URL:         types.StringValue("https://example.com/hook"),
 			Description: types.StringValue("Alerts"),
 			Status:      types.StringValue("active"),
-		}, []string{"incident.created", "monitor.updated"})
+		}, state, []string{"incident.created", "monitor.updated"})
 
 		if !req.Has_Description() || req.Get_Description() != "Alerts" {
 			t.Errorf("description = %q (has=%v), want %q", req.Get_Description(), req.Has_Description(), "Alerts")
@@ -26,20 +29,23 @@ func TestNewUpdateRequest_DescriptionPresence(t *testing.T) {
 		if req.HasClearDescription() {
 			t.Errorf("clear_description must not be set when description is provided")
 		}
-		if req.GetStatus() != webhookv1.WebhookEndpointStatus_WEBHOOK_ENDPOINT_STATUS_ACTIVE {
-			t.Errorf("status = %v, want ACTIVE", req.GetStatus())
+		if req.HasStatus() {
+			t.Errorf("status must not be sent when unchanged, got %v", req.GetStatus())
 		}
 		if !slices.Equal(req.GetEventTypes(), []string{"incident.created", "monitor.updated"}) {
 			t.Errorf("event_types = %v", req.GetEventTypes())
 		}
 	})
 
-	t.Run("sets clear_description when description is null", func(t *testing.T) {
+	t.Run("sets clear_description when description is null and sends changed status", func(t *testing.T) {
+		state := webhookEndpointModel{
+			Status: types.StringValue("active"),
+		}
 		req := newUpdateRequest("wh_1", webhookEndpointModel{
 			URL:         types.StringValue("https://example.com/hook"),
 			Description: types.StringNull(),
 			Status:      types.StringValue("disabled"),
-		}, []string{"monitor.updated"})
+		}, state, []string{"monitor.updated"})
 
 		if req.Has_Description() {
 			t.Errorf("description must not be set when clearing")
@@ -47,23 +53,29 @@ func TestNewUpdateRequest_DescriptionPresence(t *testing.T) {
 		if !req.HasClearDescription() || !req.GetClearDescription() {
 			t.Errorf("clear_description = %v (has=%v), want true", req.GetClearDescription(), req.HasClearDescription())
 		}
-		if req.GetStatus() != webhookv1.WebhookEndpointStatus_WEBHOOK_ENDPOINT_STATUS_DISABLED {
-			t.Errorf("status = %v, want DISABLED", req.GetStatus())
+		if !req.HasStatus() || req.GetStatus() != webhookv1.WebhookEndpointStatus_WEBHOOK_ENDPOINT_STATUS_DISABLED {
+			t.Errorf("status = %v (has=%v), want DISABLED", req.GetStatus(), req.HasStatus())
 		}
 	})
 
-	t.Run("sets clear_description when description is empty", func(t *testing.T) {
+	t.Run("sets clear_description when description is empty and preserves disabled status", func(t *testing.T) {
+		state := webhookEndpointModel{
+			Status: types.StringValue("disabled"),
+		}
 		req := newUpdateRequest("wh_1", webhookEndpointModel{
 			URL:         types.StringValue("https://example.com/hook"),
 			Description: types.StringValue(""),
-			Status:      types.StringValue("active"),
-		}, []string{"monitor.updated"})
+			Status:      types.StringValue("disabled"),
+		}, state, []string{"monitor.updated"})
 
 		if req.Has_Description() {
 			t.Errorf("description must not be set when empty")
 		}
 		if !req.HasClearDescription() || !req.GetClearDescription() {
 			t.Errorf("clear_description = %v (has=%v), want true", req.GetClearDescription(), req.HasClearDescription())
+		}
+		if req.HasStatus() {
+			t.Errorf("status must not be sent when still disabled, got %v", req.GetStatus())
 		}
 	})
 }
@@ -174,8 +186,11 @@ func TestHTTPSURLValidator(t *testing.T) {
 
 	for _, raw := range []string{
 		"http://example.com/hook",
+		"HTTPS://example.com/hook",
 		"not-a-url",
 		"https://",
+		"https://:443/hook",
+		"https://example.com/with space",
 	} {
 		var resp validator.StringResponse
 		v.ValidateString(ctx, validator.StringRequest{
@@ -184,6 +199,33 @@ func TestHTTPSURLValidator(t *testing.T) {
 		}, &resp)
 		if !resp.Diagnostics.HasError() {
 			t.Errorf("expected %q to fail validation", raw)
+		}
+	}
+}
+
+func TestEnumMapsCoverEveryGeneratedValue(t *testing.T) {
+	for raw := range webhookv1.WebhookEndpointStatus_name {
+		if raw == 0 {
+			continue
+		}
+		v := webhookv1.WebhookEndpointStatus(raw)
+		tf, ok := statusFromProto(v)
+		if !ok {
+			t.Errorf("statusFromProto missing generated enum %v", v)
+			continue
+		}
+		if back := statusToProto(tf); back != v {
+			t.Errorf("status round-trip %v -> %q -> %v", v, tf, back)
+		}
+	}
+
+	for raw := range webhookv1.WebhookEndpointDisabledReason_name {
+		if raw == 0 {
+			continue
+		}
+		v := webhookv1.WebhookEndpointDisabledReason(raw)
+		if _, ok := disabledReasonFromProto(v); !ok {
+			t.Errorf("disabledReasonFromProto missing generated enum %v", v)
 		}
 	}
 }

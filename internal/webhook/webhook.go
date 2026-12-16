@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"sort"
+	"strings"
 
 	"terraform-provider-openstatus/internal/client"
 
@@ -46,7 +47,7 @@ func (v httpsURLValidator) ValidateString(_ context.Context, req validator.Strin
 	}
 	raw := req.ConfigValue.ValueString()
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Host == "" {
+	if !strings.HasPrefix(raw, "https://") || strings.ContainsAny(raw, " \t\r\n") || err != nil || u.Scheme != "https" || u.Hostname() == "" {
 		resp.Diagnostics.AddAttributeError(
 			req.Path,
 			"Invalid HTTPS URL",

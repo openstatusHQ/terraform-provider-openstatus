@@ -51,7 +51,7 @@ func TestNew_AppendsProcedureToBaseURL(t *testing.T) {
 
 func TestNew_TypedClientsWired(t *testing.T) {
 	c := New("", "key")
-	if c.Monitor == nil || c.Notification == nil || c.StatusPage == nil || c.PrivateLocation == nil {
+	if c.Monitor == nil || c.Notification == nil || c.StatusPage == nil || c.PrivateLocation == nil || c.Playbook == nil || c.Webhook == nil {
 		t.Fatal("expected all typed service clients to be constructed")
 	}
 }

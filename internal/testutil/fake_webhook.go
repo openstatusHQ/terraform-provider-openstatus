@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/url"
 	"slices"
+	"strings"
 
 	webhookv1connect "buf.build/gen/go/openstatus/api/connectrpc/go/openstatus/webhook/v1/webhookv1connect"
 	webhookv1 "buf.build/gen/go/openstatus/api/protocolbuffers/go/openstatus/webhook/v1"
@@ -17,7 +18,7 @@ const maxFakeWebhookEndpoints = 10
 
 func validateFakeWebhookURL(raw string) error {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Host == "" {
+	if !strings.HasPrefix(raw, "https://") || strings.ContainsAny(raw, " \t\r\n") || err != nil || u.Scheme != "https" || u.Hostname() == "" {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("url must be an HTTPS URL"))
 	}
 	return nil
@@ -84,6 +85,14 @@ func (f *Fake) RotateWebhookEndpointSecret(id, newSecret, expiresAt string) {
 	}
 	ep.SetSecret(newSecret)
 	ep.SetPreviousSecretExpiresAt(expiresAt)
+}
+
+// RemoveWebhookEndpoint simulates an out-of-band deletion.
+func (f *Fake) RemoveWebhookEndpoint(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.webhookEndpoints, id)
+	f.webhookEndpointOrder = slices.DeleteFunc(f.webhookEndpointOrder, func(v string) bool { return v == id })
 }
 
 type webhookService struct {

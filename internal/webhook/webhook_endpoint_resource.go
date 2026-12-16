@@ -73,14 +73,14 @@ func (r *webhookEndpointResource) Schema(_ context.Context, _ resource.SchemaReq
 				Required:            true,
 				MarkdownDescription: "HTTPS URL to POST events to (1 to 2048 characters). Private, loopback, and link-local IPs as well as internal hostnames are rejected by the API.",
 				Validators: []validator.String{
-					stringvalidator.LengthBetween(1, maxURLChars),
+					stringvalidator.UTF8LengthBetween(1, maxURLChars),
 					httpsURLValidator{},
 				},
 			},
 			"description": schema.StringAttribute{
 				Optional:            true,
 				MarkdownDescription: "Description of what the endpoint is for (up to 256 characters).",
-				Validators:          []validator.String{stringvalidator.LengthAtMost(maxDescriptionChars)},
+				Validators:          []validator.String{stringvalidator.UTF8LengthAtMost(maxDescriptionChars)},
 			},
 			"event_types": schema.SetAttribute{
 				Required:    true,
@@ -90,7 +90,7 @@ func (r *webhookEndpointResource) Schema(_ context.Context, _ resource.SchemaReq
 				Validators: []validator.Set{
 					setvalidator.SizeBetween(minEventTypes, maxEventTypes),
 					setvalidator.ValueStringsAre(
-						stringvalidator.LengthBetween(1, maxEventTypeChars),
+						stringvalidator.UTF8LengthBetween(1, maxEventTypeChars),
 						stringvalidator.NoneOf("webhook.test"),
 					),
 				},
@@ -144,6 +144,10 @@ func (r *webhookEndpointResource) Create(ctx context.Context, req resource.Creat
 	}
 
 	endpoint := apiResp.Msg.GetEndpoint()
+	if endpoint == nil {
+		resp.Diagnostics.AddError("Error creating webhook endpoint", "The API returned an empty response.")
+		return
+	}
 	createdSecret := endpoint.GetSecret()
 
 	// CreateWebhookEndpoint has no status field and always creates an active
@@ -163,7 +167,17 @@ func (r *webhookEndpointResource) Create(ctx context.Context, req resource.Creat
 			resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 			return
 		}
-		endpoint = updateResp.Msg.GetEndpoint()
+		updated := updateResp.Msg.GetEndpoint()
+		if updated == nil {
+			resp.Diagnostics.AddError(
+				"Error disabling webhook endpoint",
+				"The webhook endpoint was created, but disabling it returned an empty response.",
+			)
+			resp.Diagnostics.Append(webhookEndpointAPIToModel(ctx, endpoint, &data)...)
+			resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+			return
+		}
+		endpoint = updated
 		if !endpoint.HasSecret() && createdSecret != "" {
 			data.Secret = types.StringValue(createdSecret)
 		}
@@ -193,7 +207,13 @@ func (r *webhookEndpointResource) Read(ctx context.Context, req resource.ReadReq
 		return
 	}
 
-	resp.Diagnostics.Append(webhookEndpointAPIToModel(ctx, apiResp.Msg.GetEndpoint(), &data)...)
+	endpoint := apiResp.Msg.GetEndpoint()
+	if endpoint == nil {
+		resp.State.RemoveResource(ctx)
+		return
+	}
+
+	resp.Diagnostics.Append(webhookEndpointAPIToModel(ctx, endpoint, &data)...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
@@ -216,11 +236,17 @@ func (r *webhookEndpointResource) Update(ctx context.Context, req resource.Updat
 		return
 	}
 
-	updateReq := newUpdateRequest(state.ID.ValueString(), data, eventTypes)
+	updateReq := newUpdateRequest(state.ID.ValueString(), data, state, eventTypes)
 
 	apiResp, err := r.client.Webhook.UpdateWebhookEndpoint(ctx, connect.NewRequest(updateReq))
 	if err != nil {
 		resp.Diagnostics.AddError("Error updating webhook endpoint", err.Error())
+		return
+	}
+
+	endpoint := apiResp.Msg.GetEndpoint()
+	if endpoint == nil {
+		resp.Diagnostics.AddError("Error updating webhook endpoint", "The API returned an empty response.")
 		return
 	}
 
@@ -229,7 +255,7 @@ func (r *webhookEndpointResource) Update(ctx context.Context, req resource.Updat
 		data.Secret = state.Secret
 	}
 
-	resp.Diagnostics.Append(webhookEndpointAPIToModel(ctx, apiResp.Msg.GetEndpoint(), &data)...)
+	resp.Diagnostics.Append(webhookEndpointAPIToModel(ctx, endpoint, &data)...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
@@ -254,13 +280,17 @@ func (r *webhookEndpointResource) ImportState(ctx context.Context, req resource.
 }
 
 // newUpdateRequest respects the API CEL constraint that description and
-// clear_description cannot both be set.
-func newUpdateRequest(id string, data webhookEndpointModel, eventTypes []string) *webhookv1.UpdateWebhookEndpointRequest {
+// clear_description cannot both be set, and only sends status when it changes
+// so editing other fields on an auto-disabled endpoint does not overwrite its
+// disabled_reason or disabled_at.
+func newUpdateRequest(id string, data, state webhookEndpointModel, eventTypes []string) *webhookv1.UpdateWebhookEndpointRequest {
 	req := &webhookv1.UpdateWebhookEndpointRequest{}
 	req.SetId(id)
 	req.SetUrl(data.URL.ValueString())
 	req.SetEventTypes(eventTypes)
-	req.SetStatus(statusToProto(data.Status.ValueString()))
+	if !data.Status.Equal(state.Status) {
+		req.SetStatus(statusToProto(data.Status.ValueString()))
+	}
 
 	if data.Description.IsNull() || data.Description.ValueString() == "" {
 		req.SetClearDescription(true)

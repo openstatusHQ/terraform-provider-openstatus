@@ -203,6 +203,134 @@ data "openstatus_webhook_endpoint" "alerts" {
 					resource.TestCheckResourceAttr("data.openstatus_webhook_endpoint.alerts", "disabled_at", "2026-01-04T00:00:00Z"),
 				),
 			},
+			{
+				// Editing description while still disabled must not overwrite disabled_reason/disabled_at.
+				Config: cfg + `
+resource "openstatus_webhook_endpoint" "alerts" {
+  url         = "https://api.example.com/webhooks/openstatus"
+  description = "Primary hook (acknowledged)"
+  event_types = ["incident.created"]
+  status      = "disabled"
+}
+
+data "openstatus_webhook_endpoint" "alerts" {
+  id = openstatus_webhook_endpoint.alerts.id
+}
+`,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("openstatus_webhook_endpoint.alerts", "description", "Primary hook (acknowledged)"),
+					resource.TestCheckResourceAttr("data.openstatus_webhook_endpoint.alerts", "status", "disabled"),
+					resource.TestCheckResourceAttr("data.openstatus_webhook_endpoint.alerts", "disabled_reason", "failing"),
+					resource.TestCheckResourceAttr("data.openstatus_webhook_endpoint.alerts", "disabled_at", "2026-01-04T00:00:00Z"),
+				),
+			},
+		},
+	})
+}
+
+func TestAccWebhookEndpoint_OutOfBandDeleteRecreates(t *testing.T) {
+	server, fake := testutil.NewServer(t)
+	cfg := testutil.ProviderConfig(server)
+	config := cfg + `
+resource "openstatus_webhook_endpoint" "alerts" {
+  url         = "https://api.example.com/webhooks/recreate"
+  event_types = ["incident.created"]
+}
+`
+	var firstID string
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testutil.ProviderFactories(),
+		Steps: []resource.TestStep{
+			{
+				Config: config,
+				Check: func(s *terraform.State) error {
+					firstID = s.RootModule().Resources["openstatus_webhook_endpoint.alerts"].Primary.ID
+					return nil
+				},
+			},
+			{
+				PreConfig: func() {
+					fake.RemoveWebhookEndpoint(firstID)
+				},
+				Config: config,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					func(s *terraform.State) error {
+						newID := s.RootModule().Resources["openstatus_webhook_endpoint.alerts"].Primary.ID
+						if newID == "" || newID == firstID {
+							t.Errorf("expected recreated endpoint to get a new ID, got %q (previous %q)", newID, firstID)
+						}
+						return nil
+					},
+					resource.TestMatchResourceAttr("openstatus_webhook_endpoint.alerts", "secret", regexp.MustCompile(`^whsec_`)),
+				),
+			},
+		},
+	})
+}
+
+func TestAccWebhookEndpoint_MultipleAndEmptyDescription(t *testing.T) {
+	server, fake := testutil.NewServer(t)
+	cfg := testutil.ProviderConfig(server)
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testutil.ProviderFactories(),
+		Steps: []resource.TestStep{
+			{
+				Config: cfg + `
+resource "openstatus_webhook_endpoint" "first" {
+  url         = "https://api.example.com/webhooks/first"
+  description = ""
+  event_types = ["incident.created"]
+}
+
+resource "openstatus_webhook_endpoint" "second" {
+  depends_on  = [openstatus_webhook_endpoint.first]
+  url         = "https://api.example.com/webhooks/second"
+  description = "Second endpoint"
+  event_types = ["monitor.updated"]
+  status      = "disabled"
+}
+
+data "openstatus_webhook_endpoints" "all" {
+  depends_on = [
+    openstatus_webhook_endpoint.first,
+    openstatus_webhook_endpoint.second,
+  ]
+}
+`,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("openstatus_webhook_endpoint.first", "description", ""),
+					resource.TestCheckResourceAttr("data.openstatus_webhook_endpoints.all", "endpoints.#", "2"),
+					resource.TestCheckResourceAttr("data.openstatus_webhook_endpoints.all", "endpoints.0.url", "https://api.example.com/webhooks/first"),
+					resource.TestCheckResourceAttr("data.openstatus_webhook_endpoints.all", "endpoints.0.status", "active"),
+					resource.TestCheckNoResourceAttr("data.openstatus_webhook_endpoints.all", "endpoints.0.disabled_reason"),
+					resource.TestCheckResourceAttr("data.openstatus_webhook_endpoints.all", "endpoints.1.url", "https://api.example.com/webhooks/second"),
+					resource.TestCheckResourceAttr("data.openstatus_webhook_endpoints.all", "endpoints.1.status", "disabled"),
+					resource.TestCheckResourceAttr("data.openstatus_webhook_endpoints.all", "endpoints.1.disabled_reason", "manual"),
+					resource.TestCheckResourceAttrSet("data.openstatus_webhook_endpoints.all", "endpoints.1.disabled_at"),
+					func(_ *terraform.State) error {
+						if ep := fake.WebhookEndpoint("wh_1"); ep == nil || ep.HasDescription() {
+							t.Errorf("expected empty description not to be stored on server")
+						}
+						return nil
+					},
+				),
+			},
+			{
+				// Updating another field while description = "" stays consistent.
+				Config: cfg + `
+resource "openstatus_webhook_endpoint" "first" {
+  url         = "https://api.example.com/webhooks/first-v2"
+  description = ""
+  event_types = ["incident.created"]
+}
+`,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("openstatus_webhook_endpoint.first", "url", "https://api.example.com/webhooks/first-v2"),
+					resource.TestCheckResourceAttr("openstatus_webhook_endpoint.first", "description", ""),
+				),
+			},
 		},
 	})
 }
