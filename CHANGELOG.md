@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **`openstatus_environment_variable`** (resource): manages a workspace environment variable, a value monitors reference as `{{KEY}}` in their URL or target, header values and body, and that OpenStatus fills in when a check runs. Configured with `key` and a sensitive `value`. The key identifies the variable (`id` is the same as `key`), import takes it, and changing it replaces the variable. HCL passes `{{KEY}}` through untouched; writing the reference as `"Bearer {{${openstatus_environment_variable.token.key}}}"` makes Terraform create the variable before the monitor. If the workspace already has a variable under the key, creating the resource fails with a hint to import it, so its value isn't overwritten. `value` is sensitive in Terraform only: OpenStatus stores it in plaintext and every workspace member can read it.
+- **`openstatus_environment_variable`** and **`openstatus_environment_variables`** (data sources): look up one variable by key with its value, or list the workspace's variable keys (without values).
+
+### Changed
+
+- Bumped the OpenStatus API SDK (`buf.build/openstatus/api`), which raises the Go version in `go.mod` to 1.26.
+
 ## v0.9.0
 
 ### Added

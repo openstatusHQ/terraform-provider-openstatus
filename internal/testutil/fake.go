@@ -12,6 +12,7 @@ import (
 	notificationv1connect "buf.build/gen/go/openstatus/api/connectrpc/go/openstatus/notification/v1/notificationv1connect"
 	privatelocationv1connect "buf.build/gen/go/openstatus/api/connectrpc/go/openstatus/private_location/v1/private_locationv1connect"
 	statuspagev1connect "buf.build/gen/go/openstatus/api/connectrpc/go/openstatus/status_page/v1/status_pagev1connect"
+	environmentvariablev1 "buf.build/gen/go/openstatus/api/protocolbuffers/go/openstatus/environment_variable/v1"
 	monitorv1 "buf.build/gen/go/openstatus/api/protocolbuffers/go/openstatus/monitor/v1"
 	notificationv1 "buf.build/gen/go/openstatus/api/protocolbuffers/go/openstatus/notification/v1"
 	playbookv1 "buf.build/gen/go/openstatus/api/protocolbuffers/go/openstatus/playbook/v1"
@@ -30,44 +31,53 @@ type Fake struct {
 	mu  sync.Mutex
 	seq int
 
-	httpMonitors     map[string]*monitorv1.HTTPMonitor
-	tcpMonitors      map[string]*monitorv1.TCPMonitor
-	dnsMonitors      map[string]*monitorv1.DNSMonitor
-	icmpMonitors     map[string]*monitorv1.ICMPMonitor
-	grpcMonitors     map[string]*monitorv1.GRPCMonitor
-	heartbeats       map[string]*monitorv1.HeartbeatMonitor
-	notifications    map[string]*notificationv1.Notification
-	statusPages      map[string]*statuspagev1.StatusPage
-	components       map[string]*statuspagev1.PageComponent
-	groups           map[string]*statuspagev1.PageComponentGroup
+	httpMonitors         map[string]*monitorv1.HTTPMonitor
+	tcpMonitors          map[string]*monitorv1.TCPMonitor
+	dnsMonitors          map[string]*monitorv1.DNSMonitor
+	icmpMonitors         map[string]*monitorv1.ICMPMonitor
+	grpcMonitors         map[string]*monitorv1.GRPCMonitor
+	heartbeats           map[string]*monitorv1.HeartbeatMonitor
+	notifications        map[string]*notificationv1.Notification
+	statusPages          map[string]*statuspagev1.StatusPage
+	components           map[string]*statuspagev1.PageComponent
+	groups               map[string]*statuspagev1.PageComponentGroup
 	privateLocations     map[string]*privatelocationv1.PrivateLocation
 	playbooks            map[string]*playbookv1.Playbook
 	playbookOrder        []string
 	webhookEndpoints     map[string]*webhookv1.WebhookEndpoint
 	webhookEndpointOrder []string
+	environmentVariables map[string]*environmentvariablev1.EnvironmentVariable
 }
 
 func NewFake() *Fake {
 	return &Fake{
-		httpMonitors:     map[string]*monitorv1.HTTPMonitor{},
-		tcpMonitors:      map[string]*monitorv1.TCPMonitor{},
-		dnsMonitors:      map[string]*monitorv1.DNSMonitor{},
-		icmpMonitors:     map[string]*monitorv1.ICMPMonitor{},
-		grpcMonitors:     map[string]*monitorv1.GRPCMonitor{},
-		heartbeats:       map[string]*monitorv1.HeartbeatMonitor{},
-		notifications:    map[string]*notificationv1.Notification{},
-		statusPages:      map[string]*statuspagev1.StatusPage{},
-		components:       map[string]*statuspagev1.PageComponent{},
-		groups:           map[string]*statuspagev1.PageComponentGroup{},
-		privateLocations: map[string]*privatelocationv1.PrivateLocation{},
-		playbooks:        map[string]*playbookv1.Playbook{},
-		webhookEndpoints: map[string]*webhookv1.WebhookEndpoint{},
+		httpMonitors:         map[string]*monitorv1.HTTPMonitor{},
+		tcpMonitors:          map[string]*monitorv1.TCPMonitor{},
+		dnsMonitors:          map[string]*monitorv1.DNSMonitor{},
+		icmpMonitors:         map[string]*monitorv1.ICMPMonitor{},
+		grpcMonitors:         map[string]*monitorv1.GRPCMonitor{},
+		heartbeats:           map[string]*monitorv1.HeartbeatMonitor{},
+		notifications:        map[string]*notificationv1.Notification{},
+		statusPages:          map[string]*statuspagev1.StatusPage{},
+		components:           map[string]*statuspagev1.PageComponent{},
+		groups:               map[string]*statuspagev1.PageComponentGroup{},
+		privateLocations:     map[string]*privatelocationv1.PrivateLocation{},
+		playbooks:            map[string]*playbookv1.Playbook{},
+		webhookEndpoints:     map[string]*webhookv1.WebhookEndpoint{},
+		environmentVariables: map[string]*environmentvariablev1.EnvironmentVariable{},
 	}
 }
 
 func (f *Fake) nextID(prefix string) string {
 	f.seq++
 	return fmt.Sprintf("%s_%d", prefix, f.seq)
+}
+
+// HTTPMonitor returns the stored HTTP monitor, or nil when it does not exist.
+func (f *Fake) HTTPMonitor(id string) *monitorv1.HTTPMonitor {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.httpMonitors[id]
 }
 
 // Component returns the stored component, or nil when it does not exist. Tests

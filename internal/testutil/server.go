@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	environmentvariablev1connect "buf.build/gen/go/openstatus/api/connectrpc/go/openstatus/environment_variable/v1/environment_variablev1connect"
 	monitorv1connect "buf.build/gen/go/openstatus/api/connectrpc/go/openstatus/monitor/v1/monitorv1connect"
 	notificationv1connect "buf.build/gen/go/openstatus/api/connectrpc/go/openstatus/notification/v1/notificationv1connect"
 	playbookv1connect "buf.build/gen/go/openstatus/api/connectrpc/go/openstatus/playbook/v1/playbookv1connect"
@@ -50,6 +51,7 @@ func NewServer(t *testing.T) (*httptest.Server, *Fake) {
 	mux.Handle(privatelocationv1connect.NewPrivateLocationServiceHandler(&privateLocationService{f: fake}, opts))
 	mux.Handle(playbookv1connect.NewPlaybookServiceHandler(&playbookService{f: fake}, opts))
 	mux.Handle(webhookv1connect.NewWebhookServiceHandler(&webhookService{f: fake}, opts))
+	mux.Handle(environmentvariablev1connect.NewEnvironmentVariableServiceHandler(&environmentVariableService{f: fake}, opts))
 
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)

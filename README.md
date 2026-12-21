@@ -1,6 +1,6 @@
 # Terraform Provider OpenStatus
 
-Terraform provider for managing [OpenStatus](https://openstatus.dev) resources: monitors, notifications, status pages, private locations, playbooks, and webhook endpoints.
+Terraform provider for managing [OpenStatus](https://openstatus.dev) resources: monitors, notifications, status pages, private locations, playbooks, webhook endpoints, and environment variables.
 
 ## Usage
 
@@ -50,6 +50,7 @@ Full documentation is available on the [Terraform Registry](https://registry.ter
 - `openstatus_private_location` — Private locations (self-hosted checker agents) and the monitors they run
 - `openstatus_playbook` — Playbooks the OpenStatus agent follows for incidents, status page updates, maintenance and postmortems (with `{{variables}}`)
 - `openstatus_webhook_endpoint` — Webhook endpoints that receive Standard Webhooks signed workspace events
+- `openstatus_environment_variable` — Workspace environment variables that monitors reference as `{{KEY}}` in their URL, headers and body
 
 ## Data Sources
 
@@ -63,6 +64,8 @@ Full documentation is available on the [Terraform Registry](https://registry.ter
 - `openstatus_playbooks` — List the workspace's playbooks
 - `openstatus_webhook_endpoint` — Look up a webhook endpoint by ID, including its signing secret and disable/rotation metadata
 - `openstatus_webhook_endpoints` — List the workspace's webhook endpoints
+- `openstatus_environment_variable` — Look up an environment variable by key, including its value
+- `openstatus_environment_variables` — List the workspace's environment variable keys
 
 ## Development
 

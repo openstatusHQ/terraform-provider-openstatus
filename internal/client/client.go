@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	environmentvariablev1connect "buf.build/gen/go/openstatus/api/connectrpc/go/openstatus/environment_variable/v1/environment_variablev1connect"
 	monitorv1connect "buf.build/gen/go/openstatus/api/connectrpc/go/openstatus/monitor/v1/monitorv1connect"
 	notificationv1connect "buf.build/gen/go/openstatus/api/connectrpc/go/openstatus/notification/v1/notificationv1connect"
 	playbookv1connect "buf.build/gen/go/openstatus/api/connectrpc/go/openstatus/playbook/v1/playbookv1connect"
@@ -29,12 +30,13 @@ func IsNotFound(err error) bool {
 }
 
 type Client struct {
-	Monitor         monitorv1connect.MonitorServiceClient
-	Notification    notificationv1connect.NotificationServiceClient
-	StatusPage      statuspagev1connect.StatusPageServiceClient
-	PrivateLocation privatelocationv1connect.PrivateLocationServiceClient
-	Playbook        playbookv1connect.PlaybookServiceClient
-	Webhook         webhookv1connect.WebhookServiceClient
+	Monitor             monitorv1connect.MonitorServiceClient
+	Notification        notificationv1connect.NotificationServiceClient
+	StatusPage          statuspagev1connect.StatusPageServiceClient
+	PrivateLocation     privatelocationv1connect.PrivateLocationServiceClient
+	Playbook            playbookv1connect.PlaybookServiceClient
+	Webhook             webhookv1connect.WebhookServiceClient
+	EnvironmentVariable environmentvariablev1connect.EnvironmentVariableServiceClient
 }
 
 func authInterceptor(apiKey string) connect.UnaryInterceptorFunc {
@@ -57,11 +59,12 @@ func New(baseURL, apiKey string) *Client {
 	}
 
 	return &Client{
-		Monitor:         monitorv1connect.NewMonitorServiceClient(httpClient, baseURL, opts...),
-		Notification:    notificationv1connect.NewNotificationServiceClient(httpClient, baseURL, opts...),
-		StatusPage:      statuspagev1connect.NewStatusPageServiceClient(httpClient, baseURL, opts...),
-		PrivateLocation: privatelocationv1connect.NewPrivateLocationServiceClient(httpClient, baseURL, opts...),
-		Playbook:        playbookv1connect.NewPlaybookServiceClient(httpClient, baseURL, opts...),
-		Webhook:         webhookv1connect.NewWebhookServiceClient(httpClient, baseURL, opts...),
+		Monitor:             monitorv1connect.NewMonitorServiceClient(httpClient, baseURL, opts...),
+		Notification:        notificationv1connect.NewNotificationServiceClient(httpClient, baseURL, opts...),
+		StatusPage:          statuspagev1connect.NewStatusPageServiceClient(httpClient, baseURL, opts...),
+		PrivateLocation:     privatelocationv1connect.NewPrivateLocationServiceClient(httpClient, baseURL, opts...),
+		Playbook:            playbookv1connect.NewPlaybookServiceClient(httpClient, baseURL, opts...),
+		Webhook:             webhookv1connect.NewWebhookServiceClient(httpClient, baseURL, opts...),
+		EnvironmentVariable: environmentvariablev1connect.NewEnvironmentVariableServiceClient(httpClient, baseURL, opts...),
 	}
 }
